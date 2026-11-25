@@ -1,0 +1,321 @@
+"""Konektor Opsional Local LLM via Ollama (100% di localhost, Flag-Controlled).
+
+PENTING:
+- Modul ini HANYA dipanggil bila user secara eksplisit mengaktifkan flag
+  `engine_mode = "hybrid_llm"` atau `engine_mode = "compare"`.
+- Saat `engine_mode = "classic"`, modul ini TIDAK pernah dipanggil (0% LLM).
+- Hanya berkomunikasi ke Ollama lokal (`http://127.0.0.1:11434`), bukan AI cloud.
+- Dioptimalkan untuk laptop CPU-only (context window & max token ringkas agar respons cepat).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from typing import Any
+from urllib.error import URLError
+from urllib.request import Request, urlopen
+
+
+LANG_ALIASES: dict[str, str] = {
+    "kt": "kotlin",
+    "kts": "kotlin",
+    "py": "python",
+    "py3": "python",
+    "js": "javascript",
+    "mjs": "javascript",
+    "ts": "typescript",
+    "flutter": "dart",
+    "golang": "go",
+    "htm": "html",
+    "yml": "yaml",
+    "rs": "rust",
+    "cs": "csharp",
+    "rb": "ruby",
+    "ex": "elixir",
+    "exs": "elixir",
+    "c++": "cpp",
+}
+
+STAGEABLE_CODE_LANGS: set[str] = {
+    "dart",
+    "kotlin",
+    "java",
+    "python",
+    "javascript",
+    "typescript",
+    "tsx",
+    "jsx",
+    "html",
+    "css",
+    "scss",
+    "go",
+    "rust",
+    "php",
+    "c",
+    "cpp",
+    "csharp",
+    "swift",
+    "ruby",
+    "sql",
+    "yaml",
+    "json",
+    "xml",
+    "gradle",
+    "groovy",
+    "elixir",
+}
+
+PROSE_FENCE_LANGS: set[str] = {
+    "",
+    "bahasa",
+    "indonesia",
+    "indonesian",
+    "id",
+    "en",
+    "english",
+    "text",
+    "txt",
+    "plaintext",
+    "plain",
+    "markdown",
+    "md",
+    "output",
+    "console",
+    "log",
+    "response",
+    "jawaban",
+    "chat",
+}
+
+SHELL_LANGS: set[str] = {"sh", "bash", "zsh", "shell", "cmd", "powershell", "ps1"}
+
+_CODE_SYNTAX_HINT_RE = re.compile(
+    r"(;|=>|->|\{\s*$|\bfun\b|\bdef\b|\bclass\b|\bimport\b|\bpackage\b|\bfunc\b|"
+    r"\bconst\b|\bfinal\b|\bvar\b|\blet\b|\breturn\b|</?[a-zA-Z][\w-]*[^>]*>|@[A-Za-z]+)",
+    re.MULTILINE,
+)
+
+_CASUAL_CHAT_RE = re.compile(
+    r"^\s*(hai|halo|hello|hi|hey|selamat\s+(pagi|siang|sore|malam)|"
+    r"apa\s+kabar|terima\s+kasih|makasih|thanks|ok|oke|siap|test|tes|"
+    r"(halo|hello|hai)?\s*,?\s*apakah\s+(kamu\s+)?bisa\s+bahasa\s+indonesia|"
+    r"bisa\s+bahasa\s+indonesia|siapa\s+kamu|kamu\s+siapa|kamu\s+bisa\s+apa)\s*[?!.]*\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_casual_conversation(message: str) -> bool:
+    """Deteksi sapaan/percakapan ringan agar tidak salah membuat file kode baru."""
+    return bool(_CASUAL_CHAT_RE.match((message or "").strip()))
+
+
+def parse_llm_response(content: str, user_message: str = "") -> tuple[str, str, str]:
+    """Memisahkan penjelasan dan blok kode asli dari output LLM.
+
+    - Membuka (unwrap) blok palsu seperti ```bahasa atau ```text agar tampil sebagai teks biasa.
+    - Tidak mengekstrak kode bila pertanyaan hanyalah sapaan biasa atau isi blok bukan sintaks kode.
+    - Membiarkan perintah terminal (```bash/```sh) tetap di chat kecuali user minta skrip .sh.
+    """
+    raw = (content or "").strip()
+    if not raw:
+        return "", "", ""
+
+    # 1. Unwrap semua blok non-kode (seperti ```bahasa ... ``` yang sering ditulis model kecil)
+    def _unwrap_prose(match: re.Match[str]) -> str:
+        tag = (match.group(1) or "").strip().lower()
+        body = (match.group(2) or "").strip()
+        if tag in PROSE_FENCE_LANGS:
+            return body
+        return match.group(0)
+
+    normalized_text = re.sub(
+        r"```([a-zA-Z0-9_+-]*)[ \t]*\r?\n(.*?)```",
+        _unwrap_prose,
+        raw,
+        flags=re.DOTALL,
+    ).strip()
+
+    # 2. Jika percakapan/sapaan santai, jangan pernah staging file baru ke editor
+    if is_casual_conversation(user_message):
+        # Buka semua fence tersisa bila model masih membungkus balasan sapaan
+        plain = re.sub(
+            r"```[a-zA-Z0-9_+-]*[ \t]*\r?\n(.*?)```",
+            lambda m: (m.group(1) or "").strip(),
+            normalized_text,
+            flags=re.DOTALL,
+        ).strip()
+        return plain, "", ""
+
+    wants_shell_script = bool(
+        re.search(r"\b(\.sh|script\s+bash|skrip\s+bash|buat\s+script\s+shell)\b", user_message, re.IGNORECASE)
+    )
+
+    # 3. Cari blok kode pemrograman asli pertama yang layak masuk editor
+    extracted_code = ""
+    extracted_lang = ""
+    clean_answer = normalized_text
+
+    for m in re.finditer(r"```([a-zA-Z0-9_+-]+)[ \t]*\r?\n(.*?)```", normalized_text, re.DOTALL):
+        raw_tag = (m.group(1) or "").strip().lower()
+        body = (m.group(2) or "").strip()
+        norm_lang = LANG_ALIASES.get(raw_tag, raw_tag)
+
+        if not body:
+            continue
+        if norm_lang in SHELL_LANGS and not wants_shell_script:
+            continue
+        if norm_lang not in STAGEABLE_CODE_LANGS and not (norm_lang in SHELL_LANGS and wants_shell_script):
+            continue
+        # Pastikan benar-benar terlihat seperti kode (bukan 1 kalimat bahasa alami)
+        if len(body.splitlines()) == 1 and not _CODE_SYNTAX_HINT_RE.search(body):
+            continue
+
+        extracted_code = body
+        extracted_lang = norm_lang
+        clean_answer = (normalized_text[: m.start()] + normalized_text[m.end() :]).strip()
+        clean_answer = re.sub(r"\n{3,}", "\n\n", clean_answer).strip()
+        break
+
+    if extracted_code and not clean_answer:
+        clean_answer = f"Berikut kode `{extracted_lang}` yang disiapkan:"
+
+    return clean_answer or normalized_text, extracted_code, extracted_lang
+
+
+_VISION_MODEL_HINTS = ("vl", "vision", "llava", "moondream", "minicpm-v", "bakllava", "gemma3")
+
+
+def is_vision_model(model_name: str) -> bool:
+    """Mendeteksi apakah nama model Ollama mendukung input gambar langsung (multimodal)."""
+    low = (model_name or "").lower()
+    return any(hint in low for hint in _VISION_MODEL_HINTS)
+
+
+class LocalOllamaClient:
+    """Klien ringan untuk Ollama lokal (`127.0.0.1:11434`) dengan proteksi timeout."""
+
+    def __init__(self, base_url: str = "http://127.0.0.1:11434", timeout: int = 45) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+
+    def generate(
+        self,
+        user_message: str,
+        model: str = "qwen2.5-coder:1.5b",
+        rag_context: str = "",
+        ollama_url: str | None = None,
+        history: list[dict[str, str]] | None = None,
+        num_ctx: int = 2048,
+        num_predict: int = 512,
+        images_base64: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Meminta penalaran dari model Ollama lokal dengan konteks SDK + Docs + File + Gambar/OCR."""
+        started = time.monotonic()
+        endpoint = f"{(ollama_url or self.base_url).rstrip('/')}/api/chat"
+
+        system_prompt = (
+            "Kamu adalah asisten coding lokal berbahasa Indonesia yang ramah, ringkas, dan akurat. "
+            "Untuk sapaan, percakapan biasa, atau penjelasan singkat (termasuk menjelaskan isi screenshot/gambar), "
+            "jawab dengan teks biasa yang jelas TANPA membungkus penjelasan dalam blok kode atau tanda backtick. "
+            "HANYA gunakan blok kode markdown dengan nama bahasa pemrograman asli (misalnya dart, kotlin, "
+            "python, html, javascript, go) bila pengguna memang meminta kode program atau perbaikan bug kode."
+        )
+
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
+        for turn in (history or [])[-3:]:
+            u_txt = str(turn.get("user") or "").strip()
+            a_txt = str(turn.get("assistant") or "").strip()
+            if u_txt:
+                messages.append({"role": "user", "content": u_txt[:260]})
+            if a_txt:
+                messages.append({"role": "assistant", "content": a_txt[:320]})
+
+        full_user = user_message
+        rag_limit = 6000 if num_ctx >= 4096 else 3200
+        if rag_context.strip() and not is_casual_conversation(user_message):
+            full_user = (
+                f"Konteks lokal yang relevan:\n"
+                f"{rag_context[:rag_limit]}\n\n"
+                f"Pertanyaan pengguna:\n"
+                f"{user_message}"
+            )
+
+        user_msg_obj: dict[str, Any] = {"role": "user", "content": full_user}
+        # Jika model Ollama mendukung Vision (mis. moondream, qwen2.5vl, llava, llama3.2-vision),
+        # kirim juga gambar base64 mentah langsung lewat API multimodal Ollama!
+        if images_base64 and is_vision_model(model):
+            cleaned_imgs = [
+                b64.split(",", 1)[1] if "," in b64 else b64
+                for b64 in images_base64[:2]
+                if b64 and b64.strip()
+            ]
+            if cleaned_imgs:
+                user_msg_obj["images"] = cleaned_imgs
+
+        messages.append(user_msg_obj)
+
+        body = json.dumps(
+            {
+                "model": model,
+                "stream": False,
+                "messages": messages,
+                "options": {
+                    "temperature": 0.2,
+                    "num_ctx": int(max(1024, min(num_ctx, 16384))),
+                    "num_predict": int(max(256, min(num_predict, 4096))),
+                },
+            }
+        ).encode("utf-8")
+
+        req = Request(
+            endpoint,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+
+        try:
+            with urlopen(req, timeout=self.timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                content = ((data.get("message") or {}).get("content") or "").strip()
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+
+                clean_answer, extracted_code, extracted_lang = parse_llm_response(
+                    content=content,
+                    user_message=user_message,
+                )
+
+                return {
+                    "ok": True,
+                    "available": True,
+                    "model": model,
+                    "latency_ms": elapsed_ms,
+                    "answer": clean_answer,
+                    "code": extracted_code,
+                    "code_language": extracted_lang,
+                    "raw_content": content,
+                }
+        except URLError as exc:
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            return {
+                "ok": False,
+                "available": False,
+                "model": model,
+                "latency_ms": elapsed_ms,
+                "error": (
+                    f"Ollama lokal tidak aktif di `{ollama_url or self.base_url}` ({exc.reason}).\n"
+                    f"Jalankan di terminal: `ollama serve` lalu `ollama pull {model}`."
+                ),
+            }
+        except Exception as exc:
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            return {
+                "ok": False,
+                "available": False,
+                "model": model,
+                "latency_ms": elapsed_ms,
+                "error": f"Gagal memanggil Ollama model `{model}`: {exc}",
+            }
+
