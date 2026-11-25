@@ -1,0 +1,40 @@
+# Python virtual environments & bytecode
+.venv/
+venv/
+env/
+backend/.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Data runtime, memori sesi pribadi, screenshot, cache, & indeks lokal
+backend/data/brain/
+backend/data/index.db
+backend/data/index.db-shm
+backend/data/index.db-wal
+backend/data/execution.log
+backend/data/*.sqlite*
+
+# Node.js & hasil build VS Code Extension
+extension/node_modules/
+extension/out/
+extension/*.vsix
+*.vsix
+.vscode-test/
+npm-debug.log*
+
+# Rahasia & konfigurasi lokal
+.env
+.env.*
+*.pem
+*.key
+
+# File sampah OS & editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
