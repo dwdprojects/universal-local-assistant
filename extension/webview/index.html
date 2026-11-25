@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; img-src data: {{cspSource}}; style-src {{cspSource}}; script-src 'nonce-{{nonce}}';"
+  />
+  <title>Universal Local Coding Assistant</title>
+  <link rel="stylesheet" href="{{styleUri}}" />
+</head>
+<body>
+  <div class="app">
+    <!-- Header Minimalis Satu Baris (Gaya Antigravity Right Panel) -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span id="statusDot" class="status-dot dot-stopped" title="Status Backend: Stopped"></span>
+        <span class="brand-name">Universal Assistant</span>
+        <span id="syncStatusText" class="index-meta" title="Jumlah API & Dokumen lokal terindeks">0 API</span>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnClear" type="button" class="icon-btn" title="Chat Baru" aria-label="Chat Baru">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+            <path d="M8 3.25V12.75M3.25 8H12.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button id="btnSync" type="button" class="icon-btn" title="Sync Knowledge Lokal" aria-label="Sync Knowledge Lokal">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+            <path d="M13.2 8A5.2 5.2 0 0 1 4.1 11.4M2.8 8A5.2 5.2 0 0 1 11.9 4.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            <path d="M11.7 2.6V4.9H9.4M4.3 13.4V11.1H6.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button id="btnVersions" type="button" class="icon-btn" title="Versi SDK Lokal" aria-label="Versi SDK Lokal">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+            <rect x="2.5" y="3" width="11" height="10" rx="2" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M5.5 6.5H10.5M5.5 9.5H8.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button id="btnWhatsNew" type="button" class="icon-btn" title="What's New (Changelog & Deprecated)" aria-label="What's New">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+            <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M8 5.4V8.4M8 10.6H8.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button id="btnBrainCache" type="button" class="icon-btn" title="Brain & Cache Lokal (0 MB)" aria-label="Kelola Brain dan Cache">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+            <ellipse cx="8" cy="4" rx="5" ry="2" stroke="currentColor" stroke-width="1.35"/>
+            <path d="M3 4V8C3 9.1 5.24 10 8 10C10.76 10 13 9.1 13 8V4" stroke="currentColor" stroke-width="1.35"/>
+            <path d="M3 8V12C3 13.1 5.24 14 8 14C10.76 14 13 13.1 13 12V8" stroke="currentColor" stroke-width="1.35"/>
+          </svg>
+        </button>
+        <button id="btnSystemSpecs" type="button" class="icon-btn" title="Cek Spek Hardware Laptop & Status Ollama" aria-label="Cek Spek Laptop">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+            <rect x="4" y="4" width="8" height="8" rx="1.5" stroke="currentColor" stroke-width="1.35"/>
+            <path d="M6.5 2V4M9.5 2V4M6.5 12V14M9.5 12V14M2 6.5H4M2 9.5H4M12 6.5H14M12 9.5H14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button id="btnToggleServer" type="button" class="server-btn" title="Mulai atau Hentikan Backend">
+          Start
+        </button>
+      </div>
+    </header>
+
+    <!-- Area Percakapan Utama -->
+    <main id="chatContainer" class="chat-container" aria-live="polite">
+      <section class="empty-state" id="emptyState">
+        <div class="empty-head">
+          <h1 class="empty-title">Universal Local Assistant</h1>
+          <p class="empty-subtitle">
+            Asisten coding 100% offline berbasis Knowledge Base lokal, template Jinja2, dan indeks SDK di komputer Anda.
+          </p>
+        </div>
+
+        <div class="starter-list">
+          <button type="button" class="starter-item" data-prompt="cara buat methodchannel kotlin untuk flutter">
+            <span class="starter-lang">Kotlin + Flutter</span>
+            <span class="starter-text">Cara buat MethodChannel Kotlin untuk Flutter</span>
+          </button>
+          <button type="button" class="starter-item" data-prompt="buat tampilan layar jetpack compose di kotlin">
+            <span class="starter-lang">Kotlin</span>
+            <span class="starter-text">Buat tampilan layar Jetpack Compose dengan state</span>
+          </button>
+          <button type="button" class="starter-item" data-prompt="buat stateful widget flutter">
+            <span class="starter-lang">Dart / Flutter</span>
+            <span class="starter-text">Buat StatefulWidget dengan setState</span>
+          </button>
+          <button type="button" class="starter-item" data-prompt="buat fungsi baca file json di go">
+            <span class="starter-lang">Go</span>
+            <span class="starter-text">Buat fungsi baca file JSON dengan os.ReadFile</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Indikator Loading -->
+    <div id="loadingBar" class="loading-bar hidden" role="status">
+      <span class="loading-text">Mencari di Knowledge Base dan indeks SDK lokal...</span>
+    </div>
+
+    <!-- Bar Ringkasan Perubahan File Menunggu Review (Gaya Antigravity) -->
+    <section id="pendingBar" class="pending-bar hidden" aria-label="Perubahan file menunggu persetujuan">
+      <div class="pending-top">
+        <span id="pendingSummary" class="pending-summary">0 file menunggu review</span>
+        <div class="pending-actions">
+          <button id="btnRejectAll" type="button" class="pending-btn">Reject All</button>
+          <button id="btnAcceptAll" type="button" class="pending-btn pending-btn-accept">Accept All</button>
+        </div>
+      </div>
+      <div id="pendingFileList" class="pending-file-list"></div>
+    </section>
+
+    <!-- Overlay Drag & Drop File & Gambar -->
+    <div id="dropOverlay" class="drop-overlay hidden" aria-hidden="true">
+      <div class="drop-box">
+        <strong>Lepaskan file kode atau gambar/screenshot ke sini</strong>
+        <span>Tip: tahan Shift saat drag dari Explorer VS Code, atau tekan Ctrl+V untuk paste screenshot</span>
+      </div>
+    </div>
+
+    <!-- Composer Mengambang di Bawah (Gaya Antigravity) -->
+    <footer class="composer-wrap">
+      <!-- Popover Autocomplete @ File Mention -->
+      <div id="mentionPopup" class="mention-popup hidden" role="listbox" aria-label="Pilih file workspace">
+        <div class="mention-header">Pilih file untuk ditautkan (@)</div>
+        <div id="mentionList" class="mention-list"></div>
+      </div>
+
+      <!-- Popover Add Context (Gaya Antigravity: + -> Files / Mention / Folder / Ajari Bot) -->
+      <div id="contextMenu" class="context-menu hidden" role="menu" aria-label="Add Context">
+        <div class="context-menu-header">Add Context</div>
+        <button type="button" class="context-menu-item" data-action="pickFiles" role="menuitem">
+          <svg class="context-menu-icon" width="14" height="14" viewBox="0 0 16 16" fill="none">
+            <path d="M11.2 4.6L5.8 10C5.1 10.7 5.1 11.8 5.8 12.5C6.5 13.2 7.6 13.2 8.3 12.5L13.5 7.3C14.7 6.1 14.7 4.1 13.5 2.9C12.3 1.7 10.3 1.7 9.1 2.9L3.9 8.1C2.2 9.8 2.2 12.5 3.9 14.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="context-menu-text">
+            <strong>Files</strong>
+            <small>Pilih gambar, screenshot, atau file kode</small>
+          </span>
+        </button>
+        <button type="button" class="context-menu-item" data-action="mentionFile" role="menuitem">
+          <span class="context-menu-icon context-menu-at">@</span>
+          <span class="context-menu-text">
+            <strong>Mention File</strong>
+            <small>Cari file workspace atau path OS (@)</small>
+          </span>
+        </button>
+        <button type="button" class="context-menu-item" data-action="browseOs" role="menuitem">
+          <svg class="context-menu-icon" width="14" height="14" viewBox="0 0 16 16" fill="none">
+            <path d="M2.2 4.5C2.2 3.7 2.8 3.1 3.6 3.1H6.4L7.7 4.5H12.4C13.2 4.5 13.8 5.1 13.8 5.9V11.6C13.8 12.4 13.2 13 12.4 13H3.6C2.8 13 2.2 12.4 2.2 11.6V4.5Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+          </svg>
+          <span class="context-menu-text">
+            <strong>Folder / Proyek OS</strong>
+            <small>Jelajahi folder OS &amp; index proyek referensi</small>
+          </span>
+        </button>
+        <button type="button" class="context-menu-item" data-action="teachBot" role="menuitem">
+          <svg class="context-menu-icon" width="14" height="14" viewBox="0 0 16 16" fill="none">
+            <path d="M8 2.2V4M8 12V13.8M3.8 4.4L5 5.6M11 11.4L12.2 12.6M2.2 8H4M12 8H13.8M5.8 10.6C5.1 9.9 4.7 9 4.7 8C4.7 6.2 6.2 4.7 8 4.7C9.8 4.7 11.3 6.2 11.3 8C11.3 9 10.9 9.9 10.2 10.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+          </svg>
+          <span class="context-menu-text">
+            <strong>Ajari Bot (/learn)</strong>
+            <small>Simpan jawaban baru ke Knowledge Base lokal</small>
+          </span>
+        </button>
+      </div>
+
+      <div class="composer-box">
+        <!-- Chip File & Thumbnail Gambar Terlampir -->
+        <div id="attachedStrip" class="attached-strip hidden"></div>
+
+        <textarea
+          id="questionInput"
+          rows="2"
+          placeholder="Ketik @ tautkan file, klik + untuk Files/Gambar, atau tanya seputar coding..."
+          aria-label="Ketik pertanyaan coding"
+        ></textarea>
+
+        <div class="composer-toolbar">
+          <div class="composer-left">
+            <button id="btnAddContext" type="button" class="composer-plus-btn" title="Add Context (Files, Gambar, Mention @, Folder OS)" aria-label="Add Context" aria-haspopup="menu" aria-expanded="false">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                <path d="M8 3.2V12.8M3.2 8H12.8" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>
+              </svg>
+            </button>
+            <button id="btnContextLang" type="button" class="composer-pill" title="Ganti konteks bahasa">
+              Auto
+            </button>
+          </div>
+
+          <div class="composer-right">
+            <button id="btnEngineFlag" type="button" class="flag-pill flag-classic" title="Klik untuk ganti Flag: Classic (Opsi 1) / Ollama (Opsi 2) / Compare">
+              Classic
+            </button>
+            <button id="btnModelPicker" type="button" class="flag-pill flag-model hidden" title="Klik untuk memilih model coding Ollama sesuai spek laptop (1.5b / 3b / 7b / 14b / 32b)">
+              1.5b
+            </button>
+            <button id="btnOnlineFlag" type="button" class="flag-pill flag-offline" title="Klik untuk aktifkan/matikan pencarian dokumentasi online resmi">
+              Offline
+            </button>
+            <button id="btnSend" type="button" class="send-btn" title="Kirim pertanyaan (Enter)" aria-label="Kirim">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                <path d="M8 12.5V3.5M8 3.5L4.2 7.3M8 3.5L11.8 7.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script nonce="{{nonce}}" src="{{scriptUri}}"></script>
+</body>
+</html>

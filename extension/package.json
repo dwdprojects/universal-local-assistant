@@ -1,0 +1,224 @@
+{
+  "name": "universal-local-assistant",
+  "displayName": "Universal Local Coding Assistant",
+  "description": "Asisten coding 100% lokal & offline multi-bahasa (NLP scikit-learn + Jinja2 + Local Knowledge Sync) tanpa AI eksternal.",
+  "version": "1.0.0",
+  "publisher": "universal-local-dev",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.106.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Other"
+  ],
+  "keywords": [
+    "offline",
+    "local",
+    "coding-assistant",
+    "multi-language",
+    "flutter",
+    "python",
+    "go",
+    "rust",
+    "javascript"
+  ],
+  "activationEvents": [
+    "onView:universalAssistant.chatView",
+    "onCommand:universalAssistant.askQuestion",
+    "onCommand:universalAssistant.generateSnippet",
+    "onCommand:universalAssistant.runCurrentFile",
+    "onCommand:universalAssistant.createProject",
+    "onCommand:universalAssistant.startServer",
+    "onCommand:universalAssistant.stopServer",
+    "onCommand:universalAssistant.teachSomething",
+    "onCommand:universalAssistant.switchLanguage",
+    "onCommand:universalAssistant.syncKnowledge",
+    "onCommand:universalAssistant.showVersions",
+    "onCommand:universalAssistant.whatsNew"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "universalAssistantRightBar",
+          "title": "Universal Assistant",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "universalAssistantRightBar": [
+        {
+          "type": "webview",
+          "id": "universalAssistant.chatView",
+          "name": "Universal Assistant"
+        }
+      ]
+    },
+    "menus": {
+      "editor/title": [
+        {
+          "command": "universalAssistant.openPanel",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "universalAssistant.openPanel",
+        "key": "ctrl+alt+u",
+        "mac": "cmd+alt+u"
+      }
+    ],
+    "commands": [
+      {
+        "command": "universalAssistant.openPanel",
+        "title": "Universal Assistant: Open Chat Panel",
+        "icon": "media/icon.svg"
+      },
+      {
+        "command": "universalAssistant.askQuestion",
+        "title": "Universal Assistant: Ask Question"
+      },
+      {
+        "command": "universalAssistant.generateSnippet",
+        "title": "Universal Assistant: Generate Code Snippet"
+      },
+      {
+        "command": "universalAssistant.runCurrentFile",
+        "title": "Universal Assistant: Run Current File"
+      },
+      {
+        "command": "universalAssistant.createProject",
+        "title": "Universal Assistant: Create New Project"
+      },
+      {
+        "command": "universalAssistant.startServer",
+        "title": "Universal Assistant: Start Backend Server"
+      },
+      {
+        "command": "universalAssistant.stopServer",
+        "title": "Universal Assistant: Stop Backend Server"
+      },
+      {
+        "command": "universalAssistant.teachSomething",
+        "title": "Universal Assistant: Teach Me Something"
+      },
+      {
+        "command": "universalAssistant.switchLanguage",
+        "title": "Universal Assistant: Switch Language Context"
+      },
+      {
+        "command": "universalAssistant.syncKnowledge",
+        "title": "Universal Assistant: Sync Knowledge"
+      },
+      {
+        "command": "universalAssistant.showVersions",
+        "title": "Universal Assistant: Show Current SDK Versions"
+      },
+      {
+        "command": "universalAssistant.whatsNew",
+        "title": "Universal Assistant: What's New"
+      },
+      {
+        "command": "universalAssistant.manageBrainCache",
+        "title": "Universal Assistant: Manage Brain & Cache"
+      },
+      {
+        "command": "universalAssistant.browseOsFolder",
+        "title": "Universal Assistant: Browse OS Folder / Reference Project"
+      },
+      {
+        "command": "universalAssistant.switchEngineMode",
+        "title": "Universal Assistant: Switch Engine Flag (Classic / Ollama / Compare)"
+      },
+      {
+        "command": "universalAssistant.showSystemSpecs",
+        "title": "Universal Assistant: Show Hardware Specs & Model Recommendation"
+      },
+      {
+        "command": "universalAssistant.selectOllamaModel",
+        "title": "Universal Assistant: Select Coding Agent Model (Auto by Laptop Specs)"
+      }
+    ],
+    "configuration": {
+      "title": "Universal Local Coding Assistant",
+      "properties": {
+        "universalAssistant.backendUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:5000",
+          "description": "URL server backend lokal Flask."
+        },
+        "universalAssistant.pythonPath": {
+          "type": "string",
+          "default": "python3",
+          "description": "Path interpreter Python untuk menjalankan backend/server.py (otomatis mendeteksi .venv jika dibiarkan default)."
+        },
+        "universalAssistant.backendDir": {
+          "type": "string",
+          "default": "",
+          "description": "Path absolut folder backend/ (opsional; otomatis dideteksi jika kosong)."
+        },
+        "universalAssistant.requestTimeoutMs": {
+          "type": "number",
+          "default": 15000,
+          "minimum": 2000,
+          "maximum": 120000,
+          "description": "Batas waktu (milidetik) permintaan HTTP ke backend lokal."
+        },
+        "universalAssistant.autoStartBackend": {
+          "type": "boolean",
+          "default": false,
+          "description": "Otomatis jalankan backend Python saat extension aktif."
+        },
+        "universalAssistant.cacheThresholdMb": {
+          "type": "number",
+          "default": 200,
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Batas ukuran cache lokal Brain & gambar (MB) sebelum memunculkan peringatan pembersihan cache."
+        },
+        "universalAssistant.engineMode": {
+          "type": "string",
+          "enum": ["classic", "hybrid_llm", "compare"],
+          "default": "classic",
+          "description": "Flag mode mesin: classic (Opsi 1, 0% LLM), hybrid_llm (Opsi 2, Ollama lokal + RAG), atau compare (bandingkan Opsi 1 vs Opsi 2)."
+        },
+        "universalAssistant.onlineDocsEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Flag pencarian dokumentasi resmi online (pub.dev, StackOverflow, docs resmi) dengan cache lokal."
+        },
+        "universalAssistant.ollamaUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:11434",
+          "description": "URL daemon Ollama lokal untuk mode hybrid_llm / compare."
+        },
+        "universalAssistant.ollamaModel": {
+          "type": "string",
+          "default": "qwen2.5-coder:1.5b",
+          "description": "Model coding lokal Ollama (disarankan qwen2.5-coder:1.5b untuk CPU-only laptop 16GB RAM)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package --allow-missing-repository"
+  },
+  "dependencies": {
+    "axios": "^1.7.9"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.2",
+    "typescript": "^5.7.3"
+  }
+}
+

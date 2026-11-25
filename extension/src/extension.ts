@@ -1,0 +1,1260 @@
+/**
+ * Entry point VS Code Extension: Universal Local Coding Assistant.
+ *
+ * Mendaftarkan seluruh 11 command pada Command Palette, Sidebar Webview,
+ * Output Channel "Universal Assistant", Status Bar indicator, dan manajemen
+ * konteks editor aktif (languageId, fileName, filePath, workspacePath, selectedText).
+ */
+
+import * as path from 'path';
+import * as vscode from 'vscode';
+import { ApiClient, BackendApiError, EditorContext, EngineMode } from './apiClient';
+import { BackendManager, ServerState } from './backendManager';
+import { ChangeManager } from './changeManager';
+import { SidebarProvider } from './sidebarProvider';
+
+export function activate(context: vscode.ExtensionContext): void {
+  const outputChannel = vscode.window.createOutputChannel('Universal Assistant');
+  const apiClient = new ApiClient();
+  const backendManager = new BackendManager(context.extensionPath, outputChannel, apiClient);
+  const changeManager = new ChangeManager();
+
+  // Override bahasa manual (null = ikuti file aktif secara otomatis)
+  let languageOverride: string | null = null;
+  let lastCacheWarnAt = 0;
+
+  const getCacheThresholdMb = (): number =>
+    vscode.workspace.getConfiguration('universalAssistant').get<number>('cacheThresholdMb', 200);
+
+  const getFlagConfig = (): {
+    engineMode: EngineMode;
+    onlineDocsEnabled: boolean;
+    ollamaModel: string;
+    ollamaUrl: string;
+  } => {
+    const cfg = vscode.workspace.getConfiguration('universalAssistant');
+    const mode = cfg.get<string>('engineMode', 'classic');
+    const engineMode: EngineMode =
+      mode === 'hybrid_llm' || mode === 'compare' ? mode : 'classic';
+    return {
+      engineMode,
+      onlineDocsEnabled: cfg.get<boolean>('onlineDocsEnabled', false),
+      ollamaModel: cfg.get<string>('ollamaModel', 'qwen2.5-coder:1.5b'),
+      ollamaUrl: cfg.get<string>('ollamaUrl', 'http://127.0.0.1:11434'),
+    };
+  };
+
+  const checkAndNotifyCacheThreshold = async (cacheMb: number, thresholdMb: number): Promise<void> => {
+    if (cacheMb < thresholdMb) {
+      return;
+    }
+    const now = Date.now();
+    // Hindari spam notifikasi: minimal jeda 2 menit
+    if (now - lastCacheWarnAt < 120_000) {
+      return;
+    }
+    lastCacheWarnAt = now;
+    const action = await vscode.window.showWarningMessage(
+      `Cache size (${cacheMb.toFixed(1)} MB) exceeds threshold (${thresholdMb} MB).`,
+      'View & Clean',
+      'Settings'
+    );
+    if (action === 'View & Clean') {
+      await doManageBrainCache();
+    } else if (action === 'Settings') {
+      await vscode.commands.executeCommand(
+        'workbench.action.openSettings',
+        'universalAssistant.cacheThresholdMb'
+      );
+    }
+  };
+
+  // Status Bar di pojok bawah VS Code
+  const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  statusBarItem.command = 'universalAssistant.switchLanguage';
+  statusBarItem.tooltip = 'Universal Local Coding Assistant — Klik untuk ganti konteks bahasa';
+  statusBarItem.show();
+
+  const getEditorContext = (): EditorContext => {
+    const editor = vscode.window.activeTextEditor;
+    const wsFolder =
+      (editor
+        ? vscode.workspace.getWorkspaceFolder(editor.document.uri)
+        : vscode.workspace.workspaceFolders?.[0]) ?? vscode.workspace.workspaceFolders?.[0];
+
+    const selectedText =
+      editor && !editor.selection.isEmpty
+        ? editor.document.getText(editor.selection).slice(0, 1500)
+        : undefined;
+
+    return {
+      languageId: editor?.document.languageId,
+      fileName: editor ? path.basename(editor.document.fileName) : undefined,
+      filePath: editor?.document.uri.fsPath,
+      workspacePath: wsFolder?.uri.fsPath,
+      selectedText,
+    };
+  };
+
+  const updateStatusBar = (state: ServerState = backendManager.getState()): void => {
+    const icon = state === 'running' ? '$(check)' : state === 'starting' ? '$(sync~spin)' : '$(circle-slash)';
+    const stateLabel = state === 'running' ? 'Online' : state === 'starting' ? 'Starting' : 'Offline';
+    const ctx = getEditorContext();
+    const langLabel = languageOverride || ctx.languageId || 'auto';
+    statusBarItem.text = `${icon} ULA: ${stateLabel} [${langLabel}]`;
+  };
+
+  const handleApiError = async (err: unknown): Promise<void> => {
+    if (err instanceof BackendApiError && err.code === 'BACKEND_OFFLINE') {
+      const choice = await vscode.window.showErrorMessage(
+        `${err.message} ${err.solution}`,
+        'Start Server'
+      );
+      if (choice === 'Start Server') {
+        await backendManager.startServer();
+        await sidebarProvider.syncLiveStatus();
+      }
+      return;
+    }
+
+    if (err instanceof BackendApiError) {
+      vscode.window.showErrorMessage(`Universal Assistant: ${err.message} (${err.solution})`);
+      outputChannel.appendLine(`[ERROR] ${err.code}: ${err.message} | Solusi: ${err.solution}`);
+      return;
+    }
+
+    const msg = err instanceof Error ? err.message : String(err);
+    vscode.window.showErrorMessage(`Universal Assistant Error: ${msg}`);
+    outputChannel.appendLine(`[ERROR] ${msg}`);
+  };
+
+  // --- Implementasi aksi utama (dipakai Command Palette & tombol Webview) ---
+
+  const doSyncKnowledge = async (): Promise<void> => {
+    const ctx = getEditorContext();
+    sidebarProvider.setSyncing(true);
+    try {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: 'Universal Assistant: Menjalankan Local Knowledge Sync...',
+          cancellable: false,
+        },
+        async () => {
+          const res = await apiClient.syncKnowledge({
+            force: true,
+            workspacePath: ctx.workspacePath,
+          });
+          sidebarProvider.setSyncing(false, res.stats.symbols_count, res.stats.documents_count);
+          const summary = res.notifications.join(' | ');
+          outputChannel.appendLine(`[SYNC] ${summary}`);
+          vscode.window.showInformationMessage(`Sync selesai! ${summary}`);
+          await sidebarProvider.postAssistantCard({
+            title: 'Hasil Local Knowledge Sync',
+            answer:
+              res.notifications.map((n) => `- ${n}`).join('\n') +
+              `\n\nTotal Indeks Lokal: **${res.stats.symbols_count}** simbol API, **${res.stats.documents_count}** dokumen, **${res.stats.changelog_count}** entri changelog.`,
+            meta: `Disinkronkan pada ${res.synced_at}`,
+          });
+        }
+      );
+    } catch (err) {
+      sidebarProvider.setSyncing(false);
+      await handleApiError(err);
+    }
+  };
+
+  const doTeachSomething = async (
+    prefillQuestion?: string,
+    prefillLang?: string
+  ): Promise<void> => {
+    try {
+      const question = await vscode.window.showInputBox({
+        prompt: 'Langkah 1/5 — Masukkan contoh pertanyaan yang ingin diajarkan ke bot',
+        value: prefillQuestion || '',
+        placeHolder: 'Contoh: cara buat koneksi sqlite di python',
+        ignoreFocusOut: true,
+      });
+      if (!question) {
+        return;
+      }
+
+      const ctx = getEditorContext();
+      const defaultLang = prefillLang || languageOverride || ctx.languageId || 'python';
+      const language = await vscode.window.showInputBox({
+        prompt: 'Langkah 2/5 — Bahasa pemrograman (dart, python, javascript, go, rust, dll.)',
+        value: defaultLang,
+        ignoreFocusOut: true,
+      });
+      if (!language) {
+        return;
+      }
+
+      const intent = await vscode.window.showQuickPick(
+        [
+          'general_qa',
+          'create_function',
+          'create_class',
+          'create_ui',
+          'http_request',
+          'file_io',
+          'concurrency',
+          'database',
+          'testing',
+          'explain_error',
+        ],
+        {
+          placeHolder: 'Langkah 3/5 — Pilih kategori intent',
+          ignoreFocusOut: true,
+        }
+      );
+      if (!intent) {
+        return;
+      }
+
+      const answer = await vscode.window.showInputBox({
+        prompt: 'Langkah 4/5 — Masukkan penjelasan jawaban (Bahasa Indonesia)',
+        placeHolder: 'Penjelasan singkat dan jelas...',
+        ignoreFocusOut: true,
+      });
+      if (!answer) {
+        return;
+      }
+
+      const codeSnippet = await vscode.window.showInputBox({
+        prompt: 'Langkah 5/5 — Snippet kode (opsional; gunakan teks terseleksi di editor bila ada)',
+        value: ctx.selectedText || '',
+        placeHolder: 'Kosongkan jika tidak ada kode',
+        ignoreFocusOut: true,
+      });
+
+      const res = await apiClient.learn({
+        question,
+        answer,
+        language,
+        intent,
+        code_snippet: codeSnippet || '',
+      });
+
+      vscode.window.showInformationMessage(res.message);
+      outputChannel.appendLine(`[LEARN] ${res.message}`);
+      await sidebarProvider.postAssistantCard({
+        title: 'Mode Self-Learning Berhasil',
+        answer: res.message,
+        code: codeSnippet || '',
+        code_language: language,
+        sources: [{ label: `Sumber: Self-Learned Knowledge Base (ID: ${res.entry.id})` }],
+      });
+    } catch (err) {
+      await handleApiError(err);
+    }
+  };
+
+  const doSwitchLanguage = async (): Promise<void> => {
+    try {
+      const languages = await apiClient.getLanguages();
+      const items: Array<vscode.QuickPickItem & { langId: string | null }> = [
+        {
+          label: '$(sparkle) Auto (Ikuti File Aktif VS Code)',
+          description: 'Deteksi otomatis dari file aktif dan prompt',
+          langId: null,
+        },
+        ...languages.map((l) => ({
+          label: `${l.display_name} (${l.id})`,
+          description: `${l.entries_count} entri KB • ${l.templates_count} template`,
+          langId: l.id,
+        })),
+      ];
+
+      const picked = await vscode.window.showQuickPick(items, {
+        placeHolder: 'Pilih konteks bahasa pemrograman untuk Universal Assistant',
+      });
+      if (!picked) {
+        return;
+      }
+
+      languageOverride = picked.langId;
+      updateStatusBar();
+      sidebarProvider.notifyContextChanged();
+      vscode.window.showInformationMessage(
+        languageOverride
+          ? `Konteks bahasa diubah ke: ${languageOverride}`
+          : 'Konteks bahasa dikembalikan ke mode Auto (mengikuti file aktif).'
+      );
+    } catch (err) {
+      await handleApiError(err);
+    }
+  };
+
+  const doShowVersions = async (): Promise<void> => {
+    try {
+      const res = await apiClient.getVersions();
+      if (!res.versions.length) {
+        vscode.window.showInformationMessage(
+          'Belum ada SDK terdeteksi. Jalankan "Universal Assistant: Sync Knowledge".'
+        );
+        return;
+      }
+
+      const lines = res.versions.map((v) => {
+        const status = v.needs_sync ? '⚠️ Perlu Sync' : '✅ Sinkron';
+        return `- **${v.tool_name}** (\`${v.language}\`): versi lokal \`${v.current_version}\` | terindeks: \`${v.last_indexed_version || 'belum'}\` | ${v.symbols_count} API | ${status}`;
+      });
+
+      outputChannel.appendLine('=== Versi SDK Lokal ===');
+      lines.forEach((l) => outputChannel.appendLine(l));
+
+      await sidebarProvider.postAssistantCard({
+        title: 'Versi SDK Lokal Terdeteksi',
+        answer: lines.join('\n'),
+        meta: `Total indeks: ${res.stats.symbols_count} simbol • ${res.stats.documents_count} dokumen`,
+      });
+    } catch (err) {
+      await handleApiError(err);
+    }
+  };
+
+  const doWhatsNew = async (): Promise<void> => {
+    try {
+      const ctx = getEditorContext();
+      const filterLang = languageOverride || undefined;
+      const res = await apiClient.getWhatsNew(filterLang);
+
+      const sections: string[] = [];
+      if (res.sync_history.length > 0) {
+        sections.push(
+          '**Riwayat Update & Sync Terbaru:**\n' +
+            res.sync_history
+              .slice(0, 5)
+              .map((h) => `- [${h.language}] ${h.message}`)
+              .join('\n')
+        );
+      }
+
+      if (res.changelog_entries.length > 0) {
+        sections.push(
+          '**Perubahan CHANGELOG & Breaking Changes Lokal:**\n' +
+            res.changelog_entries
+              .slice(0, 10)
+              .map((c) => `- [${c.category.toUpperCase()}] (${c.source_name} ${c.version}): ${c.summary}`)
+              .join('\n')
+        );
+      }
+
+      if (res.deprecated_apis.length > 0) {
+        sections.push(
+          '**API Deprecated Terdeteksi di SDK/Package Lokal:**\n' +
+            res.deprecated_apis
+              .slice(0, 8)
+              .map(
+                (d) =>
+                  `- \`${d.symbol_name}\` (${d.source_name}): ${d.deprecated_replacement || 'Cek dokumentasi pengganti.'}`
+              )
+              .join('\n')
+        );
+      }
+
+      const body =
+        sections.length > 0
+          ? sections.join('\n\n')
+          : 'Belum ada data changelog lokal. Jalankan **Sync Knowledge** agar asisten memindai CHANGELOG.md dari SDK dan package lokal Anda.';
+
+      await sidebarProvider.postAssistantCard({
+        title: `What's New (${filterLang || ctx.languageId || 'Semua Bahasa'})`,
+        answer: body,
+      });
+    } catch (err) {
+      await handleApiError(err);
+    }
+  };
+
+  const formatBytes = (bytes: number): string => {
+    if (bytes >= 1024 * 1024) {
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+    if (bytes >= 1024) {
+      return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+    return `${bytes} B`;
+  };
+
+  const doManageBrainCache = async (): Promise<void> => {
+    try {
+      const thresholdMb = getCacheThresholdMb();
+      const [stats, sessions] = await Promise.all([
+        apiClient.getBrainStats(thresholdMb),
+        apiClient.getBrainSessions(),
+      ]);
+
+      const picked = await vscode.window.showQuickPick(
+        [
+          {
+            label: `$(info) Ringkasan Brain & Cache: ${stats.cache_mb.toFixed(2)} MB / batas ${thresholdMb} MB`,
+            description: `${stats.sessions_count} sesi • ${stats.media_files_count} gambar • index.db ${formatBytes(stats.index_db_bytes)}`,
+            detail: `Lokasi: ${stats.brain_dir} | OCR lokal: ${stats.ocr_available ? 'Aktif (Tesseract)' : 'Belum terinstall'}`,
+            action: 'summary',
+          },
+          {
+            label: `$(file-media) Hapus Cache Gambar / Screenshot (${formatBytes(stats.media_bytes)})`,
+            description: `${stats.media_files_count} file gambar di brain/*/media`,
+            action: 'clear_media',
+          },
+          {
+            label: `$(history) Hapus Sesi Brain Lama (${stats.sessions_count} sesi, ${formatBytes(stats.sessions_bytes)})`,
+            description: 'Mempertahankan sesi chat aktif saat ini',
+            action: 'clear_old_sessions',
+          },
+          {
+            label: `$(output) Kosongkan Log Eksekusi (${formatBytes(stats.logs_bytes)})`,
+            description: 'Bersihkan backend/data/execution.log',
+            action: 'clear_logs',
+          },
+          {
+            label: `$(trash) Bersihkan Semua Cache Brain (${formatBytes(stats.cache_bytes)})`,
+            description: 'Hapus semua sesi + gambar + log (knowledge_base.json TETAP AMAN)',
+            action: 'clear_all',
+          },
+          {
+            label: '$(gear) Ubah Batas Threshold Cache di Settings',
+            description: `Saat ini: ${thresholdMb} MB`,
+            action: 'settings',
+          },
+        ],
+        {
+          placeHolder: 'Kelola Memori Brain & Cache Lokal Universal Assistant',
+        }
+      );
+
+      if (!picked) {
+        return;
+      }
+
+      if (picked.action === 'settings') {
+        await vscode.commands.executeCommand(
+          'workbench.action.openSettings',
+          'universalAssistant.cacheThresholdMb'
+        );
+        return;
+      }
+
+      if (picked.action === 'summary') {
+        const sessLines = sessions.slice(0, 8).map(
+          (s) =>
+            `- \`${s.session_id}\`: **${s.title}** (${s.turns_count} pesan, ${s.images_count} gambar, ${formatBytes(s.size_bytes)})`
+        );
+        await sidebarProvider.postAssistantCard({
+          title: 'Status Brain & Cache Lokal',
+          answer:
+            `- **Folder Brain**: \`${stats.brain_dir}\`\n` +
+            `- **Ukuran Cache Aktif**: **${stats.cache_mb.toFixed(2)} MB** (batas peringatan: ${thresholdMb} MB)\n` +
+            `- **Rincian**: Sesi ${formatBytes(stats.sessions_bytes)} | Gambar ${formatBytes(stats.media_bytes)} | Log ${formatBytes(stats.logs_bytes)} | Indeks SDK ${formatBytes(stats.index_db_bytes)}\n` +
+            `- **OCR Screenshot Lokal**: ${stats.ocr_available ? 'Aktif (Tesseract tersedia)' : 'Belum terinstall (`sudo apt install tesseract-ocr` untuk baca teks dari gambar)'}\n\n` +
+            `**Sesi Tersimpan (${sessions.length}):**\n` +
+            (sessLines.length ? sessLines.join('\n') : '- Belum ada sesi tersimpan.'),
+        });
+        return;
+      }
+
+      if (picked.action === 'clear_all') {
+        const confirm = await vscode.window.showWarningMessage(
+          `Bersihkan semua cache Brain (${formatBytes(stats.cache_bytes)})? Pengetahuan di knowledge_base.json tetap aman.`,
+          { modal: true },
+          'Bersihkan'
+        );
+        if (confirm !== 'Bersihkan') {
+          return;
+        }
+        const res = await apiClient.clearBrainCache('all_cache');
+        sidebarProvider.resetSessionAfterClear();
+        vscode.window.showInformationMessage(
+          `Cache Brain dibersihkan: ${res.freed_mb.toFixed(2)} MB dibebaskan (${res.removed_sessions} sesi, ${res.removed_files} gambar).`
+        );
+        await sidebarProvider.syncLiveStatus();
+        return;
+      }
+
+      if (picked.action === 'clear_media') {
+        const res = await apiClient.clearBrainCache('media');
+        vscode.window.showInformationMessage(
+          `Cache gambar dibersihkan: ${res.removed_files} file (${res.freed_mb.toFixed(2)} MB).`
+        );
+        await sidebarProvider.syncLiveStatus();
+        return;
+      }
+
+      if (picked.action === 'clear_old_sessions') {
+        const res = await apiClient.clearBrainCache('sessions', sidebarProvider.getSessionId());
+        vscode.window.showInformationMessage(
+          `${res.removed_sessions} sesi Brain lama dihapus (${res.freed_mb.toFixed(2)} MB dibebaskan).`
+        );
+        await sidebarProvider.syncLiveStatus();
+        return;
+      }
+
+      if (picked.action === 'clear_logs') {
+        await apiClient.clearBrainCache('logs');
+        vscode.window.showInformationMessage('Log eksekusi lokal berhasil dikosongkan.');
+        await sidebarProvider.syncLiveStatus();
+      }
+    } catch (err) {
+      await handleApiError(err);
+    }
+  };
+
+  const doBrowseOsFolder = async (): Promise<void> => {
+    try {
+      const sid = sidebarProvider.getSessionId();
+      const osInfo = await apiClient.getOsInfo(sid);
+      const ctx = getEditorContext();
+
+      const items: Array<vscode.QuickPickItem & { targetPath?: string; pickDialog?: boolean }> = [
+        {
+          label: '$(folder-opened) Pilih Folder / Proyek Lain di OS...',
+          description: `Buka dialog folder ${osInfo.os_label}`,
+          detail: 'Pilih folder proyek mana pun (Flutter, Kotlin, Python, Go, Rust) untuk dibaca & diindeks',
+          pickDialog: true,
+        },
+      ];
+
+      if (osInfo.current_dir) {
+        items.push({
+          label: `$(location) Lokasi Aktif Sesi: ${osInfo.current_dir}`,
+          description: 'Lihat ulang isi folder aktif saat ini',
+          targetPath: osInfo.current_dir,
+        });
+      }
+
+      for (const [key, folderPath] of Object.entries(osInfo.standard_folders || {})) {
+        items.push({
+          label: `$(folder) ${key.charAt(0).toUpperCase() + key.slice(1)}`,
+          description: folderPath,
+          targetPath: folderPath,
+        });
+      }
+
+      const chosen = await vscode.window.showQuickPick(items, {
+        placeHolder: `Jelajahi Folder OS (${osInfo.os_label})`,
+      });
+      if (!chosen) {
+        return;
+      }
+
+      let targetPath = chosen.targetPath;
+      let shouldIndex = false;
+      if (chosen.pickDialog) {
+        const picked = await vscode.window.showOpenDialog({
+          canSelectFiles: false,
+          canSelectFolders: true,
+          canSelectMany: false,
+          openLabel: 'Pilih Folder / Proyek Referensi',
+        });
+        if (!picked || picked.length === 0) {
+          return;
+        }
+        targetPath = picked[0].fsPath;
+        shouldIndex = true;
+      }
+
+      if (!targetPath) {
+        return;
+      }
+
+      const res = await apiClient.browseOsFolder({
+        path: targetPath,
+        sessionId: sid,
+        workspacePath: ctx.workspacePath,
+        indexProject: shouldIndex,
+      });
+
+      let body = res.markdown;
+      if (res.indexed && res.indexed.symbols_indexed > 0) {
+        body += `\n\n**Otomatis Di-Index:** \`${res.indexed.symbols_indexed}\` simbol kode dari \`${res.indexed.files_scanned}\` file siap ditanyakan.`;
+      }
+
+      await sidebarProvider.postAssistantCard({
+        title: `OS Navigator (${res.os.os_label})`,
+        answer: body,
+        sources: [{ label: `Sumber: OS Navigator (${res.directory.path})` }],
+      });
+      await sidebarProvider.syncLiveStatus();
+    } catch (err) {
+      await handleApiError(err);
+    }
+  };
+
+  const pullOllamaModelInTerminal = (modelId: string): void => {
+    const term = vscode.window.createTerminal({ name: `Ollama Pull (${modelId})` });
+    term.show(true);
+    term.sendText(`ollama pull ${modelId}`);
+  };
+
+  const doSelectOllamaModel = async (): Promise<void> => {
+    try {
+      const cfg = getFlagConfig();
+      const specs = await apiClient.getSystemSpecs(cfg.ollamaUrl);
+      const allCatalog = specs.recommendation.model_catalog || [];
+      const supportedModels =
+        specs.recommendation.supported_models || allCatalog.filter((m) => m.supported !== false && m.compatibility !== 'heavy');
+      const lockedModels =
+        specs.recommendation.locked_models || allCatalog.filter((m) => m.supported === false || m.compatibility === 'heavy');
+      const installedSet = new Set(specs.ollama.models.map((m) => m.name.toLowerCase()));
+
+      type ModelPickItem = vscode.QuickPickItem & {
+        modelId?: string;
+        installed?: boolean;
+        pullCommand?: string;
+        locked?: boolean;
+        lockedReason?: string;
+      };
+
+      const items: ModelPickItem[] = [];
+
+      // Jika model aktif saat ini termasuk kategori terkunci (mis. pernah dipilih manual di luar spek),
+      // tampilkan tombol cepat kembali ke model rekomendasi di paling atas.
+      const activeIsLocked = lockedModels.some(
+        (lm) => lm.id.toLowerCase() === cfg.ollamaModel.toLowerCase()
+      );
+      if (activeIsLocked) {
+        const recId = specs.recommendation.recommended_model;
+        const recInstalled = installedSet.has(recId.toLowerCase());
+        items.push({
+          label: `$(warning) Model aktif (${cfg.ollamaModel}) melebihi spek laptop ini`,
+          description: `Klik untuk kembali ke ${recId}`,
+          detail: `Laptop ini berada di ${specs.recommendation.tier}. Model terlalu besar akan sangat lambat atau kehabisan memori.`,
+          modelId: recId,
+          installed: recInstalled,
+          pullCommand: `ollama pull ${recId}`,
+        });
+      }
+
+      items.push({
+        label: `Model yang Didukung Spek Laptop Ini (${specs.recommendation.tier})`,
+        kind: vscode.QuickPickItemKind.Separator,
+      });
+
+      for (const m of supportedModels) {
+        const isCurrent = cfg.ollamaModel.toLowerCase() === m.id.toLowerCase();
+        const icon = m.is_recommended
+          ? '$(star-full)'
+          : m.installed
+            ? '$(check)'
+            : '$(cloud-download)';
+        const statusTag = m.installed ? 'Terpasang' : 'Siap diunduh';
+        const activeTag = isCurrent ? ' · AKTIF' : '';
+        items.push({
+          label: `${icon} ${m.label} (${m.id})${activeTag}`,
+          description: `${m.size_label} · ${m.compatibility_label} · ${statusTag}`,
+          detail: `${m.estimated_speed} | ${m.best_for}`,
+          modelId: m.id,
+          installed: m.installed,
+          pullCommand: m.pull_command,
+        });
+      }
+
+      // Sertakan model kustom yang sudah terpasang di Ollama lokal (hanya jika tidak masuk daftar locked)
+      const allCatalogIds = new Set(allCatalog.map((c) => c.id.toLowerCase()));
+      for (const localModel of specs.ollama.models) {
+        if (!allCatalogIds.has(localModel.name.toLowerCase())) {
+          const isCurrent = cfg.ollamaModel.toLowerCase() === localModel.name.toLowerCase();
+          items.push({
+            label: `$(check) ${localModel.name}${isCurrent ? ' · AKTIF' : ''}`,
+            description: `${localModel.size_gb} GB · Model Lokal Terpasang`,
+            detail: 'Model kustom yang sudah terunduh di Ollama komputer Anda',
+            modelId: localModel.name,
+            installed: true,
+            pullCommand: '',
+          });
+        }
+      }
+
+      // Tampilkan ringkasan 1 baris model kelas lebih tinggi yang TERKUNCI (tidak bisa dipilih/diunduh di spek ini)
+      if (lockedModels.length > 0) {
+        const lockedNames = lockedModels.map((lm) => lm.label.replace('Qwen2.5-Coder ', '')).join(', ');
+        const minReqVram = Math.min(...lockedModels.map((lm) => lm.min_vram_gb || 8));
+        items.push({
+          label: 'Terkunci (Membutuhkan Spek Lebih Tinggi)',
+          kind: vscode.QuickPickItemKind.Separator,
+        });
+        items.push({
+          label: `$(lock) ${lockedModels.length} model kelas atas disembunyikan (${lockedNames})`,
+          description: 'Tidak dapat diunduh pada spek saat ini',
+          detail: `Otomatis terbuka & bisa diunduh saat Anda pindah ke laptop dengan GPU >= ${minReqVram} GB VRAM atau Apple Silicon >= 16 GB.`,
+          locked: true,
+          lockedReason:
+            `Model ${lockedNames} dinonaktifkan untuk melindungi performa laptop Anda (${specs.recommendation.tier}, ${specs.gpu.name}). ` +
+            `Model tersebut otomatis muncul dan dapat diunduh jika Anda menggunakan laptop dengan GPU >= ${minReqVram} GB VRAM atau Apple Silicon >= 16 GB.`,
+        });
+      }
+
+      const picked = await vscode.window.showQuickPick(items, {
+        title: `Pilih Coding Agent Ollama (${specs.recommendation.tier})`,
+        placeHolder: `Hanya menampilkan model yang kuat dijalankan di laptop ini (Rekomendasi: ${specs.recommendation.recommended_model})`,
+        matchOnDescription: true,
+        matchOnDetail: true,
+      });
+      if (!picked) {
+        return;
+      }
+
+      if (picked.locked || !picked.modelId) {
+        vscode.window.showWarningMessage(
+          picked.lockedReason || 'Model ini tidak didukung oleh spesifikasi hardware laptop Anda saat ini.'
+        );
+        return;
+      }
+
+      await vscode.workspace
+        .getConfiguration('universalAssistant')
+        .update('ollamaModel', picked.modelId, vscode.ConfigurationTarget.Global);
+      sidebarProvider.notifyContextChanged();
+
+      if (!picked.installed && !installedSet.has(picked.modelId.toLowerCase()) && picked.pullCommand) {
+        const action = await vscode.window.showInformationMessage(
+          `Model coding diatur ke ${picked.modelId} (sesuai spek laptop Anda), namun belum terunduh di Ollama lokal. Unduh sekarang?`,
+          `Download (${picked.pullCommand})`,
+          'Nanti Saja'
+        );
+        if (action && action.startsWith('Download')) {
+          pullOllamaModelInTerminal(picked.modelId);
+        }
+      } else {
+        vscode.window.showInformationMessage(
+          `Model coding Ollama aktif diubah ke: ${picked.modelId}`
+        );
+      }
+    } catch (err) {
+      await handleApiError(err);
+    }
+  };
+
+  let hardwareCheckedThisSession = false;
+  const checkHardwareModelUpgrade = async (): Promise<void> => {
+    if (hardwareCheckedThisSession) {
+      return;
+    }
+    hardwareCheckedThisSession = true;
+    try {
+      const cfg = getFlagConfig();
+      const specs = await apiClient.getSystemSpecs(cfg.ollamaUrl);
+      const fp = specs.hardware_fingerprint;
+      if (!fp) {
+        return;
+      }
+
+      const lastDismissedFp = context.globalState.get<string>('ula.lastHardwareFp', '');
+      const recModel = specs.recommendation.recommended_model;
+      const tierId = specs.recommendation.tier_id;
+      const currentModelLower = (cfg.ollamaModel || '').toLowerCase();
+
+      // Cek apakah laptop ini hardware baru ATAU punya spek lebih tinggi (Tier >= 2)
+      // sementara model aktif masih kecil (0.5b / 1.5b)
+      const isUsingSmallModel =
+        currentModelLower.includes('0.5b') || currentModelLower.includes('1.5b');
+      const canUpgradeHigher =
+        tierId >= 2 && isUsingSmallModel && recModel.toLowerCase() !== currentModelLower;
+      const hardwareChanged = Boolean(lastDismissedFp && lastDismissedFp !== fp);
+
+      if (!canUpgradeHigher && !hardwareChanged) {
+        await context.globalState.update('ula.lastHardwareFp', fp);
+        return;
+      }
+      if (lastDismissedFp === fp && !hardwareChanged) {
+        return;
+      }
+
+      const choice = await vscode.window.showInformationMessage(
+        `Spek komputer terdeteksi: ${specs.recommendation.tier} (${specs.gpu.name}, RAM ${specs.ram.total_gb} GB). Rekomendasi Coding Agent Ollama: ${recModel}.`,
+        'Pilih Model Coding',
+        `Pakai ${recModel}`,
+        'Nanti Saja'
+      );
+
+      await context.globalState.update('ula.lastHardwareFp', fp);
+
+      if (choice === 'Pilih Model Coding') {
+        await doSelectOllamaModel();
+      } else if (choice === `Pakai ${recModel}`) {
+        await vscode.workspace
+          .getConfiguration('universalAssistant')
+          .update('ollamaModel', recModel, vscode.ConfigurationTarget.Global);
+        sidebarProvider.notifyContextChanged();
+        const isInstalled = specs.ollama.models.some(
+          (m) => m.name.toLowerCase() === recModel.toLowerCase()
+        );
+        if (!isInstalled) {
+          const dl = await vscode.window.showInformationMessage(
+            `Model ${recModel} belum terunduh di Ollama lokal. Jalankan 'ollama pull ${recModel}' di Terminal sekarang?`,
+            'Download Sekarang',
+            'Nanti'
+          );
+          if (dl === 'Download Sekarang') {
+            pullOllamaModelInTerminal(recModel);
+          }
+        } else {
+          vscode.window.showInformationMessage(`Model coding Ollama aktif diubah ke ${recModel}.`);
+        }
+      }
+    } catch {
+      // Abaikan jika backend belum siap; akan dicek lagi jika user membuka Specs/Picker
+      hardwareCheckedThisSession = false;
+    }
+  };
+
+  const doSwitchEngineMode = async (): Promise<void> => {
+    const cur = getFlagConfig();
+    const picked = await vscode.window.showQuickPick(
+      [
+        {
+          label: `${cur.engineMode === 'classic' ? '$(check) ' : ''}Flag: Opsi 1 | Classic Local (0% LLM)`,
+          description: 'TF-IDF + Local SDK Sync + Error Analyzer + Template (Super cepat < 100 ms)',
+          mode: 'classic' as EngineMode | 'pick_model',
+        },
+        {
+          label: `${cur.engineMode === 'hybrid_llm' ? '$(check) ' : ''}Flag: Opsi 2 | Hybrid Local Ollama (${cur.ollamaModel})`,
+          description: 'Local LLM Ollama diperkaya konteks file, SDK lokal, & Online Docs',
+          mode: 'hybrid_llm' as EngineMode | 'pick_model',
+        },
+        {
+          label: `${cur.engineMode === 'compare' ? '$(check) ' : ''}Flag: Compare Mode (Opsi 1 vs Opsi 2)`,
+          description: 'Jalankan keduanya sekaligus & bandingkan kualitas + latensi (ms) secara langsung',
+          mode: 'compare' as EngineMode | 'pick_model',
+        },
+        {
+          label: '$(star-full) Pilih / Upgrade Model Coding Ollama (Otomatis Sesuai Spek Laptop)...',
+          description: `Saat ini: ${cur.ollamaModel} | Lihat opsi 0.5B / 1.5B / 3B / 7B / 14B / 32B`,
+          mode: 'pick_model' as EngineMode | 'pick_model',
+        },
+      ],
+      { placeHolder: 'Pilih Flag Engine atau Ganti Model Coding Ollama' }
+    );
+    if (!picked) {
+      return;
+    }
+
+    if (picked.mode === 'pick_model') {
+      await doSelectOllamaModel();
+      return;
+    }
+
+    await vscode.workspace
+      .getConfiguration('universalAssistant')
+      .update('engineMode', picked.mode, vscode.ConfigurationTarget.Global);
+    sidebarProvider.notifyContextChanged();
+    vscode.window.showInformationMessage(`Engine Flag diubah ke: ${picked.mode}`);
+  };
+
+  const doToggleOnlineDocs = async (): Promise<void> => {
+    const cur = getFlagConfig();
+    const next = !cur.onlineDocsEnabled;
+    await vscode.workspace
+      .getConfiguration('universalAssistant')
+      .update('onlineDocsEnabled', next, vscode.ConfigurationTarget.Global);
+    sidebarProvider.notifyContextChanged();
+    vscode.window.showInformationMessage(
+      next
+        ? 'Flag Online Docs: AKTIF (mencari pub.dev, StackOverflow, & docs resmi + cache lokal).'
+        : 'Flag Online Docs: NONAKTIF (100% offline murni).'
+    );
+  };
+
+  const doShowSystemSpecs = async (): Promise<void> => {
+    try {
+      const cfg = getFlagConfig();
+      const specs = await apiClient.getSystemSpecs(cfg.ollamaUrl);
+      const installedModels =
+        specs.ollama.models.length > 0
+          ? specs.ollama.models.map((m) => `\`${m.name}\` (${m.size_gb} GB)`).join(', ')
+          : 'belum ada model terunduh / Ollama belum berjalan';
+
+      const prof = specs.recommendation.inference_profile;
+      const supportedList = specs.recommendation.supported_models || (specs.recommendation.model_catalog || []).filter((m) => m.supported);
+      const lockedList = specs.recommendation.locked_models || (specs.recommendation.model_catalog || []).filter((m) => !m.supported);
+
+      const supportedLines = supportedList.map((m) => {
+        const tag = m.is_recommended ? '[REKOMENDASI]' : m.installed ? '[Terpasang]' : '[Siap diunduh]';
+        return `- \`${m.id}\` (${m.size_label}) ${tag} | ${m.estimated_speed} | ${m.compatibility_label}`;
+      });
+      const lockedNote =
+        lockedList.length > 0
+          ? `\n- **Model Terkunci (${lockedList.length} model kelas atas):** ${lockedList.map((m) => `\`${m.id}\``).join(', ')} *(tidak dapat diunduh di spek ini; otomatis terbuka bila pindah ke laptop dengan GPU >= 8 GB VRAM / Mac >= 16 GB)*`
+          : '';
+
+      const body =
+        `- **CPU**: \`${specs.cpu.model}\` (${specs.cpu.logical_cores} threads)\n` +
+        `- **RAM**: \`${specs.ram.total_gb} GB\` total (**${specs.ram.available_gb} GB** tersedia saat ini)\n` +
+        `- **GPU**: \`${specs.gpu.name}\` (${specs.gpu.accelerator}${specs.gpu.vram_gb > 0 ? `, ${specs.gpu.vram_gb} GB VRAM` : ''})\n` +
+        `- **Status Ollama Lokal**: ${specs.ollama.installed ? 'Terinstall' : 'Belum terinstall'} | Daemon: **${specs.ollama.running ? 'Running' : 'Stopped'}** (\`${specs.ollama.url}\`)\n` +
+        `- **Model Aktif / Terpasang**: aktif \`${cfg.ollamaModel}\` | terpasang: ${installedModels}\n` +
+        (prof ? `- **Auto-Tuning Konteks**: \`num_ctx=${prof.num_ctx}\`, \`num_predict=${prof.num_predict}\`\n` : '') +
+        `\n**Profil Hardware (${specs.recommendation.tier}):**\n` +
+        `- Model utama: \`${specs.recommendation.recommended_model}\` (unduh: \`${specs.recommendation.pull_command}\`)\n` +
+        `- Catatan: ${specs.recommendation.note}\n\n` +
+        (supportedLines.length > 0 ? `**Opsi Coding Agent yang Didukung Spek Laptop Ini:**\n${supportedLines.join('\n')}${lockedNote}` : '');
+
+      await sidebarProvider.postAssistantCard({
+        title: 'Spesifikasi Hardware & Pilihan Model Coding Ollama',
+        answer: body,
+        meta: `Flag aktif: ${cfg.engineMode} | Model: ${cfg.ollamaModel} | ${cfg.onlineDocsEnabled ? 'Online Docs' : 'Offline'}`,
+      });
+
+      const quickAct = await vscode.window.showInformationMessage(
+        `Tier: ${specs.recommendation.tier} | Rekomendasi: ${specs.recommendation.recommended_model}`,
+        'Pilih Model Coding'
+      );
+      if (quickAct === 'Pilih Model Coding') {
+        await doSelectOllamaModel();
+      }
+    } catch (err) {
+      await handleApiError(err);
+    }
+  };
+
+  // --- Sidebar Webview Provider ---
+  const sidebarProvider = new SidebarProvider(
+    context.extensionUri,
+    apiClient,
+    backendManager,
+    changeManager,
+    {
+      getEditorContext,
+      getLanguageOverride: () => languageOverride,
+      getCacheThresholdMb,
+      getFlagConfig,
+      onStartServer: async () => {
+        await backendManager.startServer();
+      },
+      onStopServer: () => backendManager.stopServer(),
+      onSyncKnowledge: doSyncKnowledge,
+      onTeachSomething: doTeachSomething,
+      onSwitchLanguage: doSwitchLanguage,
+      onShowVersions: doShowVersions,
+      onWhatsNew: doWhatsNew,
+      onManageBrainCache: doManageBrainCache,
+      onBrowseOsFolder: doBrowseOsFolder,
+      onSwitchEngineMode: doSwitchEngineMode,
+      onSelectOllamaModel: doSelectOllamaModel,
+      onToggleOnlineDocs: doToggleOnlineDocs,
+      onShowSystemSpecs: doShowSystemSpecs,
+      onHardwareSpecsCheck: checkHardwareModelUpgrade,
+      onCacheThresholdCheck: checkAndNotifyCacheThreshold,
+      handleApiError,
+    }
+  );
+
+  context.subscriptions.push(
+    outputChannel,
+    statusBarItem,
+    backendManager,
+    changeManager,
+    vscode.workspace.registerTextDocumentContentProvider(ChangeManager.scheme, changeManager),
+    vscode.window.registerWebviewViewProvider(SidebarProvider.viewType, sidebarProvider, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
+    backendManager.onStateChanged((st) => updateStatusBar(st)),
+    vscode.window.onDidChangeActiveTextEditor(() => {
+      updateStatusBar();
+      sidebarProvider.notifyContextChanged();
+    })
+  );
+
+  // --- Registrasi Command Palette (Bagian 5.1 + Open Panel di sisi kanan) ---
+
+  // 0. Open Chat Panel (fokuskan Secondary Side Bar di sebelah kanan)
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.openPanel', async () => {
+      await vscode.commands.executeCommand('universalAssistant.chatView.focus');
+    })
+  );
+
+  // 1. Ask Question
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.askQuestion', async () => {
+      const question = await vscode.window.showInputBox({
+        prompt: 'Ajukan pertanyaan coding ke Universal Local Assistant',
+        placeHolder: 'Contoh: buat fungsi baca file json',
+      });
+      if (question && question.trim()) {
+        await sidebarProvider.askFromCommand(question.trim());
+      }
+    })
+  );
+
+  // 2. Generate Code Snippet
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.generateSnippet', async () => {
+      try {
+        const templates = await apiClient.getTemplates(languageOverride || undefined);
+        if (!templates.length) {
+          vscode.window.showWarningMessage('Belum ada template tersedia di folder backend/templates/.');
+          return;
+        }
+
+        const picked = await vscode.window.showQuickPick(
+          templates.map((t) => ({
+            label: `[${t.language}] ${t.name}`,
+            description: t.description,
+            detail: t.variables.length ? `Variabel: ${t.variables.join(', ')}` : undefined,
+            template: t,
+          })),
+          { placeHolder: 'Pilih template kode Jinja2 yang ingin di-generate' }
+        );
+        if (!picked) {
+          return;
+        }
+
+        const variables: Record<string, string> = {};
+        for (const varName of picked.template.variables) {
+          const val = await vscode.window.showInputBox({
+            prompt: `Nilai untuk variabel "{{ ${varName} }}" (kosongkan untuk memakai default)`,
+            placeHolder: varName,
+          });
+          if (val === undefined) {
+            return; // Dibatalkan user
+          }
+          if (val.trim()) {
+            variables[varName] = val.trim();
+          }
+        }
+
+        const rendered = await apiClient.generateTemplate(
+          picked.template.name,
+          variables,
+          picked.template.language
+        );
+
+        const proposal = await changeManager.createProposalFromCode({
+          code: rendered.code,
+          language: rendered.language,
+          suggestedFileName: `${picked.template.name}`,
+          actionHint: 'auto',
+        });
+
+        await sidebarProvider.postAssistantCard({
+          title: `Snippet: ${picked.template.name}`,
+          answer: picked.template.description,
+          code: rendered.code,
+          code_language: rendered.language,
+          proposal: proposal ? changeManager.serialize(proposal) : undefined,
+          sources: [{ label: `Sumber: Template Lokal (${rendered.template_path})` }],
+        });
+      } catch (err) {
+        await handleApiError(err);
+      }
+    })
+  );
+
+  // 3. Run Current File
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.runCurrentFile', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        vscode.window.showWarningMessage('Buka file kode terlebih dahulu sebelum menjalankan Run Current File.');
+        return;
+      }
+
+      await editor.document.save();
+      const ctx = getEditorContext();
+      try {
+        outputChannel.show(true);
+        outputChannel.appendLine(`[RUN] Menjalankan ${ctx.fileName}...`);
+        const res = await apiClient.execute({
+          action: 'run_file',
+          filePath: ctx.filePath,
+          language: languageOverride || ctx.languageId,
+          workspacePath: ctx.workspacePath,
+          confirmed: true,
+        });
+
+        outputChannel.appendLine(`$ ${res.command} (cwd: ${res.cwd})`);
+        if (res.stdout) {
+          outputChannel.appendLine(res.stdout);
+        }
+        if (res.stderr) {
+          outputChannel.appendLine(`[STDERR]\n${res.stderr}`);
+        }
+        if (res.success) {
+          vscode.window.showInformationMessage(
+            `Berhasil menjalankan ${ctx.fileName} (${res.duration_ms} ms).`
+          );
+        } else {
+          vscode.window.showErrorMessage(
+            `Gagal menjalankan ${ctx.fileName}: ${res.error || 'Lihat Output Channel.'}`
+          );
+        }
+      } catch (err) {
+        await handleApiError(err);
+      }
+    })
+  );
+
+  // 4. Create New Project
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.createProject', async () => {
+      const ctx = getEditorContext();
+      if (!ctx.workspacePath) {
+        vscode.window.showWarningMessage('Buka sebuah folder workspace di VS Code terlebih dahulu.');
+        return;
+      }
+
+      const langPick = await vscode.window.showQuickPick(
+        [
+          { label: 'Dart / Flutter (flutter create)', id: 'dart' },
+          { label: 'Python Virtual Env (python3 -m venv)', id: 'python' },
+          { label: 'Node.js / JavaScript (npm init -y)', id: 'javascript' },
+          { label: 'Go Module (go mod init)', id: 'go' },
+          { label: 'Rust Crate (cargo new)', id: 'rust' },
+        ],
+        { placeHolder: 'Pilih jenis proyek baru yang akan dibuat' }
+      );
+      if (!langPick) {
+        return;
+      }
+
+      const projectName = await vscode.window.showInputBox({
+        prompt: 'Masukkan nama proyek baru (huruf, angka, _, -)',
+        placeHolder: 'my_local_app',
+      });
+      if (!projectName) {
+        return;
+      }
+
+      const confirm = await vscode.window.showWarningMessage(
+        `Buat proyek ${langPick.label} bernama "${projectName}" di ${ctx.workspacePath}?`,
+        { modal: true },
+        'Ya, Buat Proyek'
+      );
+      if (confirm !== 'Ya, Buat Proyek') {
+        return;
+      }
+
+      try {
+        outputChannel.show(true);
+        const res = await apiClient.execute({
+          action: 'create_project',
+          language: langPick.id,
+          projectName: projectName.trim(),
+          workspacePath: ctx.workspacePath,
+          confirmed: true,
+        });
+        outputChannel.appendLine(`$ ${res.command}`);
+        if (res.stdout) {
+          outputChannel.appendLine(res.stdout);
+        }
+        if (res.stderr) {
+          outputChannel.appendLine(res.stderr);
+        }
+        if (res.success) {
+          vscode.window.showInformationMessage(`Proyek "${projectName}" berhasil dibuat!`);
+        } else {
+          vscode.window.showErrorMessage(`Gagal membuat proyek: ${res.error}`);
+        }
+      } catch (err) {
+        await handleApiError(err);
+      }
+    })
+  );
+
+  // 5. Start Backend Server
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.startServer', async () => {
+      await backendManager.startServer();
+      await sidebarProvider.syncLiveStatus();
+    })
+  );
+
+  // 6. Stop Backend Server
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.stopServer', () => {
+      backendManager.stopServer();
+      updateStatusBar('stopped');
+    })
+  );
+
+  // 7. Teach Me Something
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.teachSomething', async () => {
+      await doTeachSomething();
+    })
+  );
+
+  // 8. Switch Language Context
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.switchLanguage', async () => {
+      await doSwitchLanguage();
+    })
+  );
+
+  // 9. Sync Knowledge
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.syncKnowledge', async () => {
+      await doSyncKnowledge();
+    })
+  );
+
+  // 10. Show Current SDK Versions
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.showVersions', async () => {
+      await doShowVersions();
+    })
+  );
+
+  // 11. What's New
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.whatsNew', async () => {
+      await doWhatsNew();
+    })
+  );
+
+  // 12. Manage Brain & Cache
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.manageBrainCache', async () => {
+      await doManageBrainCache();
+    })
+  );
+
+  // 13. Browse OS Folder / Reference Project
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.browseOsFolder', async () => {
+      await doBrowseOsFolder();
+    })
+  );
+
+  // 14. Switch Engine Flag (Classic / Ollama / Compare)
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.switchEngineMode', async () => {
+      await doSwitchEngineMode();
+    })
+  );
+
+  // 15. Show Hardware Specs & Model Recommendation
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.showSystemSpecs', async () => {
+      await doShowSystemSpecs();
+    })
+  );
+
+  // 16. Select Ollama Coding Model (Auto by Laptop Specs)
+  context.subscriptions.push(
+    vscode.commands.registerCommand('universalAssistant.selectOllamaModel', async () => {
+      await doSelectOllamaModel();
+    })
+  );
+
+  // Cek status backend saat aktivasi (dan auto-start jika diaktifkan di setting)
+  void (async () => {
+    const isUp = await backendManager.refreshHealth();
+    updateStatusBar();
+    const autoStart = vscode.workspace
+      .getConfiguration('universalAssistant')
+      .get<boolean>('autoStartBackend', false);
+    if (!isUp && autoStart) {
+      await backendManager.startServer();
+    }
+    await sidebarProvider.syncLiveStatus();
+  })();
+}
+
+export function deactivate(): void {
+  // Cleanup ditangani oleh context.subscriptions (backendManager.dispose())
+}
+
