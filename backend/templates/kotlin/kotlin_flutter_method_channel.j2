@@ -1,0 +1,33 @@
+{# description: Integrasi Flutter MethodChannel di Android MainActivity.kt (Kotlin) #}
+package {{ package_name | default('com.example.app') }}
+
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class {{ class_name | default('MainActivity') }} : FlutterActivity() {
+    companion object {
+        private const val CHANNEL = "{{ package_name | default('com.example.app') }}/native"
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "{{ function_name | default('getDeviceInfo') }}" -> {
+                    val info = mapOf(
+                        "model" to android.os.Build.MODEL,
+                        "sdkInt" to android.os.Build.VERSION.SDK_INT
+                    )
+                    result.success(info)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+}
+

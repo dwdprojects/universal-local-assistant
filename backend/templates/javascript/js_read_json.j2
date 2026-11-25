@@ -1,0 +1,12 @@
+{# description: Membaca file JSON secara async di Node.js menggunakan fs/promises #}
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+
+export async function {{ function_name | default('readJsonFile') }}(
+  filePath = '{{ file_path | default("config.json") }}'
+) {
+  const resolvedPath = path.resolve(filePath);
+  const raw = await readFile(resolvedPath, 'utf-8');
+  return JSON.parse(raw);
+}
+

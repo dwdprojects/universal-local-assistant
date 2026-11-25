@@ -1,0 +1,18 @@
+{# description: Class service async dengan Promise.allSettled di JavaScript #}
+export class {{ class_name | default('BatchTaskService') }} {
+  async {{ function_name | default('runAllTasks') }}(tasks) {
+    const settled = await Promise.allSettled(
+      tasks.map((task) => Promise.resolve().then(() => task()))
+    );
+
+    return {
+      succeeded: settled
+        .filter((item) => item.status === 'fulfilled')
+        .map((item) => item.value),
+      failed: settled
+        .filter((item) => item.status === 'rejected')
+        .map((item) => item.reason?.message ?? String(item.reason)),
+    };
+  }
+}
+

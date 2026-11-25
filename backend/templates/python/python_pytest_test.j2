@@ -1,0 +1,28 @@
+{# description: Template unit test menggunakan pytest dengan parametrize #}
+import pytest
+
+
+def {{ function_name | default('normalize_slug') }}(text: str) -> str:
+    cleaned = text.strip().lower().replace(" ", "_")
+    if not cleaned:
+        raise ValueError("Input tidak boleh kosong")
+    return cleaned
+
+
+@pytest.mark.parametrize(
+    ("raw_input", "expected"),
+    [
+        ("Hello World", "hello_world"),
+        ("  Universal Assistant  ", "universal_assistant"),
+    ],
+)
+def test_{{ function_name | default('normalize_slug') }}_valid(
+    raw_input: str, expected: str
+) -> None:
+    assert {{ function_name | default('normalize_slug') }}(raw_input) == expected
+
+
+def test_{{ function_name | default('normalize_slug') }}_empty_raises() -> None:
+    with pytest.raises(ValueError, match="tidak boleh kosong"):
+        {{ function_name | default('normalize_slug') }}("   ")
+

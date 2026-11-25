@@ -1,0 +1,42 @@
+{# description: Pola Worker Pool dengan Goroutine, Channel, dan WaitGroup di Go #}
+package {{ package_name | default('main') }}
+
+import (
+	"fmt"
+	"sync"
+)
+
+func {{ function_name | default('RunWorkerPool') }}(jobsInput []string, workerCount int) []string {
+	if workerCount <= 0 {
+		workerCount = 4
+	}
+
+	jobs := make(chan string, len(jobsInput))
+	results := make(chan string, len(jobsInput))
+
+	var wg sync.WaitGroup
+	for w := 1; w <= workerCount; w++ {
+		wg.Add(1)
+		go func(workerID int) {
+			defer wg.Done()
+			for job := range jobs {
+				results <- fmt.Sprintf("[Worker %d] selesai memproses: %s", workerID, job)
+			}
+		}(w)
+	}
+
+	for _, item := range jobsInput {
+		jobs <- item
+	}
+	close(jobs)
+
+	wg.Wait()
+	close(results)
+
+	output := make([]string, 0, len(jobsInput))
+	for res := range results {
+		output = append(output, res)
+	}
+	return output
+}
+

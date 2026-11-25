@@ -1,0 +1,24 @@
+{# description: Model Dataclass dan service Python modern dengan type hints #}
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class {{ class_name | default('ItemModel') }}:
+    """Model data terstruktur menggunakan dataclass Python."""
+
+    id: str
+    name: str
+    tags: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "name": self.name, "tags": list(self.tags)}
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> "{{ class_name | default('ItemModel') }}":
+        return cls(
+            id=str(payload["id"]),
+            name=str(payload["name"]),
+            tags=list(payload.get("tags", [])),
+        )
+

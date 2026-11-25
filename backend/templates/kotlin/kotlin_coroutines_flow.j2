@@ -1,0 +1,31 @@
+{# description: Pola Kotlin Coroutines, Dispatchers.IO, dan StateFlow untuk Android #}
+package {{ package_name | default('com.example.app.data') }}
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+
+class {{ class_name | default('DataRepository') }} {
+    private val _items = MutableStateFlow<List<String>>(emptyList())
+    val items: StateFlow<List<String>> = _items.asStateFlow()
+
+    suspend fun {{ function_name | default('loadData') }}(): Result<List<String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val fetched = listOf("Item 1", "Item 2", "Item 3")
+                _items.value = fetched
+                fetched
+            }
+        }
+
+    fun observeUpdates(): Flow<String> = flow {
+        emit("Memuat data lokal...")
+        emit("Data siap digunakan")
+    }.flowOn(Dispatchers.IO)
+}
+

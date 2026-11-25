@@ -1,0 +1,15 @@
+{# description: Service asynchronous paralel menggunakan Future.wait di Dart #}
+class {{ class_name | default('AsyncBatchService') }} {
+  Future<List<String>> {{ function_name | default('runParallelTasks') }}(
+    List<String> items,
+  ) async {
+    final futures = items.map((item) async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      return 'Diproses: $item';
+    });
+
+    // Jalankan seluruh Future bersamaan dan tunggu semuanya selesai
+    return Future.wait(futures);
+  }
+}
+

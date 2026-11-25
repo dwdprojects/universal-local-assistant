@@ -1,0 +1,25 @@
+{# description: HTTP GET request menggunakan Fetch API dengan AbortController timeout #}
+export async function {{ function_name | default('fetchJsonData') }}(
+  url = '{{ endpoint_url | default("http://127.0.0.1:8080/api/items") }}',
+  timeoutMs = 15000
+) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status} ${response.statusText}`);
+    }
+
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+

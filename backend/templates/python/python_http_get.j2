@@ -1,0 +1,23 @@
+{# description: HTTP GET request menggunakan stdlib urllib di Python #}
+import json
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+def {{ function_name | default('fetch_json') }}(
+    url: str = "{{ endpoint_url | default('http://127.0.0.1:8080/api/items') }}",
+    timeout: int = 15,
+) -> dict[str, Any]:
+    """Mengambil data JSON dari endpoint HTTP dengan penanganan error aman."""
+    request = Request(url, headers={"Accept": "application/json"})
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            raw = response.read().decode("utf-8")
+            parsed = json.loads(raw)
+            return parsed if isinstance(parsed, dict) else {"data": parsed}
+    except HTTPError as exc:
+        raise RuntimeError(f"HTTP Error {exc.code} saat memanggil {url}") from exc
+    except URLError as exc:
+        raise ConnectionError(f"Gagal terhubung ke {url}: {exc.reason}") from exc
+

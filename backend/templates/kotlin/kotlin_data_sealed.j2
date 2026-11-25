@@ -1,0 +1,22 @@
+{# description: Model data class dan sealed interface UiState idiomatik di Kotlin #}
+package {{ package_name | default('com.example.app.model') }}
+
+data class {{ class_name | default('UserProfile') }}(
+    val id: String,
+    val name: String,
+    val email: String? = null,
+    val isActive: Boolean = true
+)
+
+sealed interface {{ class_name | default('UserProfile') }}UiState {
+    data object Loading : {{ class_name | default('UserProfile') }}UiState
+    data class Success(val data: {{ class_name | default('UserProfile') }}) : {{ class_name | default('UserProfile') }}UiState
+    data class Error(val message: String) : {{ class_name | default('UserProfile') }}UiState
+}
+
+fun renderState(state: {{ class_name | default('UserProfile') }}UiState): String = when (state) {
+    is {{ class_name | default('UserProfile') }}UiState.Loading -> "Memuat..."
+    is {{ class_name | default('UserProfile') }}UiState.Success -> "Halo, ${state.data.name}"
+    is {{ class_name | default('UserProfile') }}UiState.Error -> "Gagal: ${state.message}"
+}
+

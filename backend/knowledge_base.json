@@ -1,0 +1,754 @@
+{
+  "schema_version": "1.0.0",
+  "languages": {
+    "dart": {
+      "display_name": "Dart / Flutter",
+      "file_ext": ".dart",
+      "vscode_ids": ["dart"],
+      "aliases": ["dart", "flutter"],
+      "keywords": [
+        "flutter", "dart", "widget", "statelesswidget", "statefulwidget",
+        "buildcontext", "setstate", "pubspec", "pub get", "materialapp",
+        "scaffold", "listview", "future", "stream", "bloc", "cubit",
+        "provider", "riverpod", "dio", "null safety", "late", "required"
+      ],
+      "run_cmd": "dart run",
+      "project_cmd": "flutter create",
+      "comment_prefix": "//"
+    },
+    "python": {
+      "display_name": "Python",
+      "file_ext": ".py",
+      "vscode_ids": ["python"],
+      "aliases": ["python", "py", "python3"],
+      "keywords": [
+        "python", "def", "pip", "venv", "virtualenv", "django", "flask",
+        "fastapi", "pytest", "pandas", "numpy", "dataclass", "dict",
+        "list comprehension", "asyncio", "aiohttp", "requests", "pyproject",
+        "requirements.txt", "init", "self", "pydantic", "uvicorn"
+      ],
+      "run_cmd": "python3",
+      "project_cmd": "python3 -m venv",
+      "comment_prefix": "#"
+    },
+    "javascript": {
+      "display_name": "JavaScript",
+      "file_ext": ".js",
+      "vscode_ids": ["javascript", "javascriptreact"],
+      "aliases": ["javascript", "js", "node", "nodejs", "ecmascript"],
+      "keywords": [
+        "javascript", "nodejs", "node", "npm", "npx", "promise", "async",
+        "await", "fetch", "axios", "express", "react", "vue", "nextjs",
+        "const", "let", "arrow function", "package.json", "module.exports",
+        "esm", "commonjs", "dom", "eventlistener", "console.log"
+      ],
+      "run_cmd": "node",
+      "project_cmd": "npm init -y",
+      "comment_prefix": "//"
+    },
+    "typescript": {
+      "display_name": "TypeScript",
+      "file_ext": ".ts",
+      "vscode_ids": ["typescript", "typescriptreact"],
+      "aliases": ["typescript", "ts"],
+      "keywords": [
+        "typescript", "interface", "type alias", "generic", "tsconfig",
+        "tsc", "readonly", "keyof", "record", "partial", "omit", "pick",
+        "enum", "namespace", "decorator", "strictnullchecks"
+      ],
+      "run_cmd": "node",
+      "project_cmd": "npm init -y",
+      "comment_prefix": "//"
+    },
+    "go": {
+      "display_name": "Go (Golang)",
+      "file_ext": ".go",
+      "vscode_ids": ["go"],
+      "aliases": ["go", "golang"],
+      "keywords": [
+        "golang", "go mod", "goroutine", "channel", "chan", "defer",
+        "go.mod", "struct", "interface", "slice", "fmt", "net/http",
+        "encoding/json", "context.context", "waitgroup", "mutex", "gopath",
+        "gofmt", "func"
+      ],
+      "run_cmd": "go run",
+      "project_cmd": "go mod init",
+      "comment_prefix": "//"
+    },
+    "rust": {
+      "display_name": "Rust",
+      "file_ext": ".rs",
+      "vscode_ids": ["rust"],
+      "aliases": ["rust", "rs", "cargo"],
+      "keywords": [
+        "rust", "cargo", "rustc", "crate", "impl", "trait", "borrow",
+        "borrow checker", "ownership", "lifetime", "match", "option",
+        "result", "unwrap", "serde", "tokio", "reqwest", "vec", "mut",
+        "cargo.toml", "println!", "fn"
+      ],
+      "run_cmd": "cargo run",
+      "project_cmd": "cargo new",
+      "comment_prefix": "//"
+    },
+    "java": {
+      "display_name": "Java",
+      "file_ext": ".java",
+      "vscode_ids": ["java"],
+      "aliases": ["java", "jvm"],
+      "keywords": [
+        "java", "spring", "springboot", "maven", "gradle", "jvm",
+        "arraylist", "hashmap", "public static void main", "system.out",
+        "record", "stream api", "optional", "junit", "pom.xml"
+      ],
+      "run_cmd": "java",
+      "project_cmd": "",
+      "comment_prefix": "//"
+    },
+    "cpp": {
+      "display_name": "C / C++",
+      "file_ext": ".cpp",
+      "vscode_ids": ["cpp", "c"],
+      "aliases": ["cpp", "c++", "c", "cxx"],
+      "keywords": [
+        "c++", "cpp", "std::vector", "std::string", "pointer", "cmake",
+        "include", "iostream", "unique_ptr", "shared_ptr", "template",
+        "makefile", "gcc", "clang", "g++", "header"
+      ],
+      "run_cmd": "",
+      "project_cmd": "",
+      "comment_prefix": "//"
+    },
+    "php": {
+      "display_name": "PHP",
+      "file_ext": ".php",
+      "vscode_ids": ["php"],
+      "aliases": ["php", "laravel"],
+      "keywords": [
+        "php", "laravel", "composer", "artisan", "eloquent", "symfony",
+        "blade", "pdo", "namespace", "composer.json", "echo", "array"
+      ],
+      "run_cmd": "php",
+      "project_cmd": "",
+      "comment_prefix": "//"
+    },
+    "kotlin": {
+      "display_name": "Kotlin (Android / Multiplatform)",
+      "file_ext": [".kt", ".kts"],
+      "vscode_ids": ["kotlin"],
+      "aliases": ["kotlin", "kt", "kts", "jetpack compose"],
+      "keywords": [
+        "kotlin", "coroutine", "coroutines", "suspend", "suspend fun",
+        "data class", "sealed class", "sealed interface", "jetpack compose",
+        "composable", "stateflow", "mutablestateof", "remember", "viewmodel",
+        "flow", "val", "var", "gradle.kts", "methodchannel", "eventchannel",
+        "flutteractivity", "mainactivity", "companion object", "elvis", "android"
+      ],
+      "run_cmd": "kotlin",
+      "project_cmd": "",
+      "comment_prefix": "//"
+    },
+    "swift": {
+      "display_name": "Swift",
+      "file_ext": ".swift",
+      "vscode_ids": ["swift"],
+      "aliases": ["swift", "swiftui"],
+      "keywords": [
+        "swift", "swiftui", "uikit", "protocol", "guard let", "if let",
+        "codable", "combine", "xcode", "package.swift", "struct", "@state"
+      ],
+      "run_cmd": "swift",
+      "project_cmd": "",
+      "comment_prefix": "//"
+    },
+    "html": {
+      "display_name": "HTML / CSS",
+      "file_ext": [".html", ".htm"],
+      "vscode_ids": ["html"],
+      "aliases": ["html", "html5", "web"],
+      "keywords": [
+        "html", "html5", "doctype", "div", "section", "header", "navbar",
+        "form", "button", "style", "css", "body", "head", "script",
+        "dark mode", "halaman web", "landing", "card"
+      ],
+      "run_cmd": "",
+      "project_cmd": "",
+      "comment_prefix": "<!--"
+    },
+    "css": {
+      "display_name": "CSS",
+      "file_ext": ".css",
+      "vscode_ids": ["css", "scss"],
+      "aliases": ["css", "stylesheet", "scss"],
+      "keywords": [
+        "css", "flexbox", "grid", "media query", "responsive", "dark mode",
+        "border-radius", "margin", "padding", "color", "background", "hover"
+      ],
+      "run_cmd": "",
+      "project_cmd": "",
+      "comment_prefix": "/*"
+    }
+  },
+  "topics": {
+    "networking": ["http", "https", "api", "rest", "fetch", "request", "get", "post", "client", "dio", "axios", "reqwest", "endpoint", "header", "response"],
+    "file_io": ["file", "json", "baca", "tulis", "read", "write", "csv", "path", "folder", "direktori", "parse", "decode", "encode", "stream"],
+    "ui": ["ui", "widget", "tampilan", "halaman", "screen", "button", "form", "layout", "stateful", "stateless", "komponen", "component", "card", "view"],
+    "state_management": ["state", "setstate", "bloc", "cubit", "provider", "store", "reactive", "lifecycle", "hook", "usestate"],
+    "concurrency": ["async", "await", "future", "promise", "goroutine", "channel", "thread", "parallel", "concurrent", "asyncio", "worker", "tokio", "mutex"],
+    "oop_types": ["class", "struct", "trait", "interface", "impl", "generic", "object", "method", "constructor", "dataclass", "inheritance", "model"],
+    "error_handling": ["error", "exception", "try", "catch", "result", "option", "panic", "null", "null safety", "crash", "debug", "bug", "fix"],
+    "testing": ["test", "unit test", "pytest", "mock", "assert", "testing", "pengujian", "coverage"],
+    "project_setup": ["project", "proyek", "init", "create", "buat project", "setup", "install", "package", "dependency", "run", "jalankan"],
+    "database": ["database", "sql", "sqlite", "postgres", "query", "crud", "orm", "tabel", "table", "migration"]
+  },
+  "intent_seeds": {
+    "http_request": [
+      "cara buat http request",
+      "fetch data dari api",
+      "panggil rest api get post",
+      "kirim request http dengan header",
+      "contoh http client ambil json dari server"
+    ],
+    "file_io": [
+      "buat fungsi baca file json",
+      "cara membaca dan menulis file teks",
+      "parse file json dari disk",
+      "simpan data ke file json lokal",
+      "read write file path"
+    ],
+    "create_ui": [
+      "buat stateful widget flutter",
+      "cara membuat tampilan halaman ui",
+      "buat komponen tombol dan form",
+      "contoh widget kartu dengan state"
+    ],
+    "create_class": [
+      "buat class dengan constructor dan method",
+      "buat struct impl dan trait",
+      "buat model dataclass",
+      "cara bikin interface dan generic class"
+    ],
+    "create_function": [
+      "buat fungsi helper untuk validasi",
+      "cara menulis function dengan parameter",
+      "buat fungsi utilitas",
+      "contoh fungsi mengembalikan nilai"
+    ],
+    "concurrency": [
+      "cara pakai async await dan future",
+      "buat goroutine dan channel worker pool",
+      "jalankan tugas paralel dengan promise all",
+      "contoh asyncio concurrent task"
+    ],
+    "explain_error": [
+      "kenapa error null check operator used on a null value",
+      "cara mengatasi error borrow checker",
+      "jelaskan penanganan error dengan result dan option",
+      "solusi error exception dan try catch"
+    ],
+    "testing": [
+      "cara buat unit test dengan pytest",
+      "contoh testing fungsi dan assertion",
+      "buat test otomatis untuk service"
+    ],
+    "database": [
+      "cara koneksi dan query database sqlite",
+      "buat tabel dan crud sqlite lokal",
+      "simpan dan ambil data dari database"
+    ],
+    "create_project": [
+      "cara buat project baru",
+      "inisialisasi proyek aplikasi baru",
+      "perintah create project"
+    ],
+    "run_file": [
+      "cara menjalankan file kode ini",
+      "perintah run file di terminal",
+      "eksekusi script aktif"
+    ],
+    "general_qa": [
+      "apa perbedaan const dan final",
+      "jelaskan konsep dasar bahasa ini",
+      "dokumentasi api dan simbol sdk"
+    ]
+  },
+  "entries": [
+    {
+      "id": "dart_http_request",
+      "language": "dart",
+      "intent": "http_request",
+      "keywords": ["http", "request", "api", "fetch", "get", "json", "dio", "client", "dart", "flutter"],
+      "question_examples": [
+        "cara buat http request di dart",
+        "fetch data api di flutter",
+        "ambil data json dari rest api dart",
+        "contoh http get flutter"
+      ],
+      "answer": "Untuk melakukan HTTP GET request di Dart/Flutter secara lokal dengan package `http`, gunakan `http.get(Uri.parse(url))` di dalam fungsi `async`, cek `response.statusCode == 200`, lalu decode body dengan `jsonDecode`. Pastikan package `http` terdaftar di `pubspec.yaml`.",
+      "code_template": "dart_http_get",
+      "tags": ["networking", "api", "async"],
+      "min_sdk_version": "3.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "dart_stateful_widget",
+      "language": "dart",
+      "intent": "create_ui",
+      "keywords": ["widget", "stateful", "statefulwidget", "ui", "flutter", "setstate", "screen", "komponen", "tampilan"],
+      "question_examples": [
+        "buat stateful widget flutter",
+        "cara membuat widget dengan state di flutter",
+        "contoh halaman flutter menggunakan setstate",
+        "template stateful widget"
+      ],
+      "answer": "Gunakan `StatefulWidget` saat tampilan Flutter perlu berubah secara dinamis berdasarkan interaksi user. Simpan state mutable di kelas `State<T>` dan bungkus perubahan nilai dengan `setState(() { ... })` agar framework me-rebuild UI secara efisien.",
+      "code_template": "dart_stateful_widget",
+      "tags": ["ui", "state_management"],
+      "min_sdk_version": "3.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "dart_read_json",
+      "language": "dart",
+      "intent": "file_io",
+      "keywords": ["baca", "file", "json", "read", "dart:io", "jsondecode", "parse", "disk", "dart"],
+      "question_examples": [
+        "buat fungsi baca file json di dart",
+        "cara membaca file json lokal dart",
+        "parse file json menggunakan dart io",
+        "read json file dart"
+      ],
+      "answer": "Di Dart, gunakan `dart:io` (`File`) dan `dart:convert` (`jsonDecode`) untuk membaca file JSON secara asynchronous menggunakan `readAsString()`. Selalu cek `await file.exists()` dan tangani `FormatException` jika isi JSON tidak valid.",
+      "code_template": "dart_read_json",
+      "tags": ["file_io", "json"],
+      "min_sdk_version": "3.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "dart_async_future",
+      "language": "dart",
+      "intent": "concurrency",
+      "keywords": ["async", "await", "future", "stream", "future.wait", "concurrency", "paralel", "dart", "flutter"],
+      "question_examples": [
+        "cara menggunakan async await dan future di dart",
+        "jalankan beberapa future paralel di flutter",
+        "contoh service asynchronous dart"
+      ],
+      "answer": "Dart memakai model single-threaded event loop dengan `Future<T>` dan `async`/`await`. Untuk menjalankan beberapa operasi I/O bersamaan, gunakan `Future.wait([...])` agar lebih cepat dibanding menunggu satu per satu.",
+      "code_template": "dart_async_service",
+      "tags": ["concurrency", "async"],
+      "min_sdk_version": "3.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "dart_null_safety_error",
+      "language": "dart",
+      "intent": "explain_error",
+      "keywords": ["null", "null safety", "null check operator", "error", "bang operator", "nullable", "dart", "flutter"],
+      "question_examples": [
+        "kenapa error null check operator used on a null value",
+        "cara mengatasi null safety error di flutter",
+        "penjelasan error null check operator dart"
+      ],
+      "answer": "Error `Null check operator used on a null value` terjadi karena penggunaan operator `!` pada variabel nullable yang ternyata bernilai `null` saat runtime. Solusi aman:\n1. Gunakan fallback `??` (mis. `nama ?? 'Anonim'`).\n2. Gunakan null-aware access `?.` (mis. `user?.email`).\n3. Cek `if (nilai != null)` agar Dart otomatis melakukan type promotion.\n4. Hindari `!` kecuali Anda 100% yakin nilai sudah diinisialisasi.",
+      "code_template": "",
+      "code_snippet": "String getDisplayName(String? rawName) {\n  // Hindari rawName! — gunakan pengecekan aman atau fallback ??\n  final cleaned = rawName?.trim();\n  if (cleaned == null || cleaned.isEmpty) {\n    return 'Pengguna Tamu';\n  }\n  return cleaned;\n}",
+      "tags": ["error_handling", "null_safety"],
+      "min_sdk_version": "3.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "python_http_request",
+      "language": "python",
+      "intent": "http_request",
+      "keywords": ["http", "request", "api", "fetch", "get", "urllib", "requests", "json", "python"],
+      "question_examples": [
+        "cara buat http request di python",
+        "fetch data api json dengan python",
+        "contoh get request python tanpa error",
+        "ambil data rest api python"
+      ],
+      "answer": "Di Python, Anda bisa melakukan HTTP GET request dengan modul bawaan `urllib.request` (tanpa library tambahan) atau library `requests`. Selalu tetapkan `timeout` dan periksa status HTTP serta tangani exception jaringan agar program tidak hang.",
+      "code_template": "python_http_get",
+      "tags": ["networking", "api"],
+      "min_sdk_version": "3.10.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "python_read_json",
+      "language": "python",
+      "intent": "file_io",
+      "keywords": ["baca", "file", "json", "read", "write", "pathlib", "parse", "python"],
+      "question_examples": [
+        "buat fungsi baca file json di python",
+        "cara membaca file json dengan pathlib python",
+        "load dan simpan file json python",
+        "read json file python"
+      ],
+      "answer": "Gunakan `pathlib.Path` bersama `json.load()` dan `encoding='utf-8'` untuk membaca file JSON di Python secara aman dan lintas OS. Tangani `FileNotFoundError` dan `json.JSONDecodeError` agar error mudah didiagnosis.",
+      "code_template": "python_read_json",
+      "tags": ["file_io", "json"],
+      "min_sdk_version": "3.10.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "python_create_class",
+      "language": "python",
+      "intent": "create_class",
+      "keywords": ["class", "dataclass", "object", "method", "model", "init", "oop", "python"],
+      "question_examples": [
+        "buat class dengan dataclass di python",
+        "contoh model class dan service python",
+        "cara membuat class dengan type hint python"
+      ],
+      "answer": "Untuk model data di Python 3.10+, gunakan dekorator `@dataclass` dari modul standar `dataclasses` agar `__init__`, `__repr__`, dan `__eq__` otomatis terbentuk lengkap dengan type annotations yang rapi.",
+      "code_template": "python_dataclass_service",
+      "tags": ["oop_types", "class"],
+      "min_sdk_version": "3.10.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "python_pytest_unit_test",
+      "language": "python",
+      "intent": "testing",
+      "keywords": ["test", "unit test", "pytest", "unittest", "assert", "fixture", "parametrize", "python"],
+      "question_examples": [
+        "cara buat unit test dengan pytest",
+        "contoh unit test python menggunakan fixture",
+        "tulis test otomatis python"
+      ],
+      "answer": "Gunakan `pytest` (atau `unittest` bawaan) dengan pola Arrange-Act-Assert. Manfaatkan `@pytest.mark.parametrize` untuk menguji banyak skenario input/output secara ringkas, dan `pytest.raises` untuk memastikan exception muncul pada input tidak valid.",
+      "code_template": "python_pytest_test",
+      "tags": ["testing", "quality"],
+      "min_sdk_version": "3.10.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "python_sqlite_crud",
+      "language": "python",
+      "intent": "database",
+      "keywords": ["database", "sqlite", "sqlite3", "sql", "crud", "query", "tabel", "python"],
+      "question_examples": [
+        "cara koneksi database sqlite di python",
+        "contoh crud sqlite3 python aman dari sql injection",
+        "simpan dan query data sqlite python"
+      ],
+      "answer": "Python memiliki modul `sqlite3` bawaan. Selalu gunakan parameterized query (`?`) untuk mencegah SQL Injection, aktifkan `row_factory = sqlite3.Row` agar hasil mudah diakses berdasarkan nama kolom, dan gunakan context manager (`with conn:`) untuk commit/rollback otomatis.",
+      "code_template": "",
+      "code_snippet": "import sqlite3\nfrom pathlib import Path\nfrom typing import Any\n\n\ndef query_users(db_path: str | Path, keyword: str) -> list[dict[str, Any]]:\n    conn = sqlite3.connect(str(db_path))\n    conn.row_factory = sqlite3.Row\n    try:\n        with conn:\n            conn.execute(\n                \"CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\"\n            )\n            rows = conn.execute(\n                \"SELECT id, name FROM users WHERE name LIKE ?\",\n                (f\"%{keyword}%\",),\n            ).fetchall()\n        return [dict(row) for row in rows]\n    finally:\n        conn.close()",
+      "tags": ["database", "sqlite"],
+      "min_sdk_version": "3.10.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "js_fetch_api",
+      "language": "javascript",
+      "intent": "http_request",
+      "keywords": ["fetch", "http", "api", "request", "async", "await", "promise", "json", "javascript", "node"],
+      "question_examples": [
+        "cara buat http request dengan fetch di javascript",
+        "fetch data api pakai async await javascript",
+        "ambil data json dari api di nodejs"
+      ],
+      "answer": "Node.js 18+ dan semua browser modern sudah mendukung `fetch` secara native. Bungkus dengan `AbortController` untuk timeout, cek `response.ok` (karena `fetch` tidak melempar error untuk HTTP 404/500), lalu parse dengan `await response.json()`.",
+      "code_template": "js_fetch_api",
+      "tags": ["networking", "api", "async"],
+      "min_sdk_version": "18.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "js_read_json_node",
+      "language": "javascript",
+      "intent": "file_io",
+      "keywords": ["baca", "file", "json", "fs", "promises", "readfile", "nodejs", "javascript"],
+      "question_examples": [
+        "buat fungsi baca file json di javascript",
+        "cara membaca file json di nodejs dengan fs promises",
+        "read json file node js"
+      ],
+      "answer": "Di Node.js, gunakan `fs/promises` (`readFile`) dengan encoding `'utf-8'` agar non-blocking, lalu parse dengan `JSON.parse()`. Gunakan `path.resolve()` untuk membangun path secara aman lintas sistem operasi.",
+      "code_template": "js_read_json",
+      "tags": ["file_io", "json"],
+      "min_sdk_version": "18.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "js_async_promise",
+      "language": "javascript",
+      "intent": "concurrency",
+      "keywords": ["promise", "async", "await", "promise.all", "promise.allsettled", "concurrency", "javascript"],
+      "question_examples": [
+        "cara menjalankan beberapa promise paralel di javascript",
+        "perbedaan promise all dan promise allsettled",
+        "buat class async service javascript"
+      ],
+      "answer": "Gunakan `Promise.all()` bila semua operasi harus sukses bersamaan, atau `Promise.allSettled()` bila ingin tetap memproses hasil yang sukses walaupun sebagian gagal. Kombinasikan dengan `async`/`await` dan `try`/`catch` agar kode tetap terbaca rapi.",
+      "code_template": "js_async_service",
+      "tags": ["concurrency", "async"],
+      "min_sdk_version": "18.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "ts_interface_generic",
+      "language": "typescript",
+      "intent": "create_class",
+      "keywords": ["typescript", "interface", "generic", "class", "type", "repository", "strict"],
+      "question_examples": [
+        "buat generic class dan interface di typescript",
+        "contoh repository pattern typescript dengan generic",
+        "cara membuat tipe generic typescript"
+      ],
+      "answer": "Di TypeScript, kombinasikan `interface` dengan parameter tipe generik `<T extends { id: string }>` agar repository atau service tetap type-safe dan dapat dipakai ulang untuk berbagai model data tanpa duplikasi kode.",
+      "code_template": "",
+      "code_snippet": "export interface Identifiable {\n  readonly id: string;\n}\n\nexport class MemoryRepository<T extends Identifiable> {\n  private readonly store = new Map<string, T>();\n\n  save(item: T): void {\n    this.store.set(item.id, item);\n  }\n\n  findById(id: string): T | undefined {\n    return this.store.get(id);\n  }\n\n  listAll(): T[] {\n    return Array.from(this.store.values());\n  }\n}",
+      "tags": ["oop_types", "generics"],
+      "min_sdk_version": "5.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "go_read_json_file",
+      "language": "go",
+      "intent": "file_io",
+      "keywords": ["baca", "file", "json", "read", "os.readfile", "encoding/json", "unmarshal", "go", "golang"],
+      "question_examples": [
+        "buat fungsi baca file json",
+        "buat fungsi baca file json di go",
+        "cara membaca dan unmarshal file json di golang",
+        "read json file go"
+      ],
+      "answer": "Di Go (1.16+), gunakan `os.ReadFile` (pengganti `ioutil.ReadFile` yang sudah deprecated) bersama `encoding/json` (`json.Unmarshal`) ke dalam struct yang memiliki JSON struct tags. Selalu kembalikan `error` terbungkus dengan `fmt.Errorf(\"...: %w\", err)`.",
+      "code_template": "go_read_json",
+      "tags": ["file_io", "json"],
+      "min_sdk_version": "1.20.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "go_http_client",
+      "language": "go",
+      "intent": "http_request",
+      "keywords": ["http", "request", "api", "net/http", "client", "context", "get", "go", "golang"],
+      "question_examples": [
+        "cara buat http request di go",
+        "contoh http client dengan timeout dan context golang",
+        "fetch data api di golang"
+      ],
+      "answer": "Hindari memakai `http.Get` langsung di kode produksi karena tidak memiliki timeout default. Buat `http.Client{Timeout: ...}` dan `http.NewRequestWithContext`, lalu selalu panggil `defer resp.Body.Close()` untuk mencegah kebocoran koneksi.",
+      "code_template": "go_http_get",
+      "tags": ["networking", "api"],
+      "min_sdk_version": "1.20.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "go_goroutine_channel",
+      "language": "go",
+      "intent": "concurrency",
+      "keywords": ["goroutine", "channel", "chan", "waitgroup", "worker", "concurrency", "paralel", "go", "golang"],
+      "question_examples": [
+        "cara membuat goroutine dan channel di go",
+        "contoh worker pool dengan sync waitgroup golang",
+        "concurrency paralel di golang"
+      ],
+      "answer": "Pola worker pool di Go memanfaatkan `goroutine`, buffered `channel` untuk antrean pekerjaan, dan `sync.WaitGroup` untuk menunggu semua worker selesai secara terkoordinasi. Tutup channel pekerjaan (`close(jobs)`) dari sisi pengirim setelah semua tugas masuk.",
+      "code_template": "go_goroutine_worker",
+      "tags": ["concurrency", "goroutine"],
+      "min_sdk_version": "1.20.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "rust_read_json_file",
+      "language": "rust",
+      "intent": "file_io",
+      "keywords": ["baca", "file", "json", "read", "std::fs", "serde", "serde_json", "rust"],
+      "question_examples": [
+        "buat fungsi baca file json di rust",
+        "cara membaca file teks dan parse di rust",
+        "read file dengan std fs rust"
+      ],
+      "answer": "Di Rust, gunakan `std::fs::read_to_string` yang mengembalikan `Result<String, std::io::Error>` dan gunakan operator `?` untuk propagasi error. Bila project memakai `serde` dan `serde_json`, Anda bisa langsung deserialisasi ke struct `#[derive(Deserialize)]`.",
+      "code_template": "rust_read_json",
+      "tags": ["file_io", "json"],
+      "min_sdk_version": "1.70.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "rust_struct_impl_trait",
+      "language": "rust",
+      "intent": "create_class",
+      "keywords": ["struct", "impl", "trait", "method", "oop", "rust", "ownership", "borrow"],
+      "question_examples": [
+        "buat struct impl dan trait di rust",
+        "cara mendefinisikan trait dan implementasinya di rust",
+        "contoh membuat tipe data dan method rust"
+      ],
+      "answer": "Rust tidak menggunakan `class` melainkan komposisi `struct` (data), `impl` (method), dan `trait` (kontrak perilaku/interface). Gunakan `&self` untuk borrow baca, `&mut self` untuk modifikasi, dan `self` jika method mengambil alih ownership.",
+      "code_template": "rust_struct_trait",
+      "tags": ["oop_types", "traits"],
+      "min_sdk_version": "1.70.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "rust_result_error_handling",
+      "language": "rust",
+      "intent": "explain_error",
+      "keywords": ["error", "result", "option", "unwrap", "match", "borrow", "operator ?", "rust"],
+      "question_examples": [
+        "cara menangani error dengan result dan option di rust",
+        "hindari unwrap panic di rust",
+        "contoh custom error enum rust"
+      ],
+      "answer": "Di Rust, error yang bisa dipulihkan direpresentasikan lewat `Result<T, E>` dan nilai opsional lewat `Option<T>`. Hindari `.unwrap()` di kode produksi; definisikan custom error `enum` yang mengimplementasikan `fmt::Display` dan `std::error::Error`, lalu propagasi dengan `?`.",
+      "code_template": "rust_error_result",
+      "tags": ["error_handling", "safety"],
+      "min_sdk_version": "1.70.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "kotlin_flutter_method_channel",
+      "language": "kotlin",
+      "intent": "create_class",
+      "keywords": ["kotlin", "methodchannel", "eventchannel", "flutteractivity", "mainactivity", "platform channel", "native", "android", "bridge"],
+      "question_examples": [
+        "cara buat methodchannel kotlin untuk flutter",
+        "integrasi flutter dan kotlin di mainactivity",
+        "contoh platform channel android kotlin flutter",
+        "panggil kode native kotlin dari flutter"
+      ],
+      "answer": "Untuk menghubungkan kode Dart/Flutter dengan API native Android di Kotlin, override `configureFlutterEngine` pada `MainActivity : FlutterActivity()` lalu daftarkan `MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)`. Nama channel di sisi Dart (`MethodChannel(...)`) harus sama persis dengan sisi Kotlin.",
+      "code_template": "kotlin_flutter_method_channel",
+      "tags": ["mobile", "flutter_bridge", "android"],
+      "min_sdk_version": "1.9.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "kotlin_jetpack_compose_ui",
+      "language": "kotlin",
+      "intent": "create_ui",
+      "keywords": ["kotlin", "jetpack compose", "composable", "ui", "screen", "remember", "mutablestateof", "card", "button", "android"],
+      "question_examples": [
+        "buat tampilan layar jetpack compose di kotlin",
+        "contoh composable dengan state remember kotlin",
+        "cara membuat ui android modern dengan jetpack compose"
+      ],
+      "answer": "Di Jetpack Compose (Kotlin), UI dibangun secara deklaratif dengan fungsi beranotasi `@Composable`. Simpan state lokal yang bertahan saat recomposition memakai `remember { mutableIntStateOf(...) }` atau `rememberSaveable` agar bertahan saat rotasi layar.",
+      "code_template": "kotlin_compose_screen",
+      "tags": ["ui", "state_management", "android"],
+      "min_sdk_version": "1.9.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "kotlin_coroutines_flow",
+      "language": "kotlin",
+      "intent": "concurrency",
+      "keywords": ["kotlin", "coroutine", "coroutines", "suspend", "flow", "stateflow", "dispatchers", "async", "android"],
+      "question_examples": [
+        "cara pakai coroutines dan flow di kotlin",
+        "contoh suspend fun dengan dispatchers io dan stateflow kotlin",
+        "operasi asynchronous aman di android kotlin"
+      ],
+      "answer": "Kotlin Coroutines memungkinkan operasi I/O non-blocking tanpa callback hell. Pindahkan pekerjaan jaringan/disk ke `withContext(Dispatchers.IO)`, bungkus hasil dengan `runCatching` (`Result<T>`), dan paparkan state UI reaktif memakai `StateFlow` read-only (`asStateFlow()`).",
+      "code_template": "kotlin_coroutines_flow",
+      "tags": ["concurrency", "state_management", "android"],
+      "min_sdk_version": "1.9.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "kotlin_data_sealed_class",
+      "language": "kotlin",
+      "intent": "create_class",
+      "keywords": ["kotlin", "data class", "sealed class", "sealed interface", "uistate", "model", "when", "oop"],
+      "question_examples": [
+        "buat data class dan sealed interface di kotlin",
+        "contoh model dan uistate dengan sealed class kotlin",
+        "cara bikin class model di kotlin"
+      ],
+      "answer": "Kombinasi `data class` (otomatis menghasilkan `equals`, `hashCode`, `copy`, `toString`) dan `sealed interface` sangat idiomatik di Kotlin untuk memodelkan `UiState` (Loading/Success/Error) karena ekspresi `when` menjadi exhaustive (dicek compiler).",
+      "code_template": "kotlin_data_sealed",
+      "tags": ["oop_types", "state_management"],
+      "min_sdk_version": "1.9.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "kotlin_read_json_file",
+      "language": "kotlin",
+      "intent": "file_io",
+      "keywords": ["kotlin", "baca", "file", "json", "readtext", "java.io.file", "parse", "disk"],
+      "question_examples": [
+        "buat fungsi baca file json di kotlin",
+        "cara membaca file json lokal dengan kotlin",
+        "read json file kotlin"
+      ],
+      "answer": "Di Kotlin/JVM, gunakan `File(path).readText(Charsets.UTF_8)` yang dibungkus `runCatching` agar error `FileNotFoundException` tertangani rapi melalui `Result<String>`. Untuk parsing ke `data class`, gunakan `kotlinx.serialization.json.Json` atau `org.json.JSONObject` di Android.",
+      "code_template": "kotlin_read_json",
+      "tags": ["file_io", "json"],
+      "min_sdk_version": "1.9.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "kotlin_http_request",
+      "language": "kotlin",
+      "intent": "http_request",
+      "keywords": ["kotlin", "http", "request", "api", "fetch", "get", "ktor", "retrofit", "urlconnection", "android"],
+      "question_examples": [
+        "cara buat http request di kotlin",
+        "fetch data api json di android kotlin",
+        "contoh http get kotlin"
+      ],
+      "answer": "Untuk request HTTP ringan tanpa dependensi tambahan di Kotlin/JVM, gunakan `HttpURLConnection` dengan `connectTimeout`, `readTimeout`, dan `use {}` untuk menutup stream otomatis (panggil di `Dispatchers.IO` pada Android). Untuk aplikasi produksi Android, pertimbangkan `Retrofit` atau `Ktor Client`.",
+      "code_template": "kotlin_http_get",
+      "tags": ["networking", "api", "android"],
+      "min_sdk_version": "1.9.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "kotlin_null_safety_error",
+      "language": "kotlin",
+      "intent": "explain_error",
+      "keywords": ["kotlin", "null", "nullpointerexception", "null safety", "elvis", "safe call", "error", "!!"],
+      "question_examples": [
+        "kenapa error nullpointerexception di kotlin",
+        "cara pakai safe call dan elvis operator di kotlin",
+        "hindari operator !! null safety kotlin"
+      ],
+      "answer": "`NullPointerException` di Kotlin biasanya disebabkan penggunaan operator `!!` (not-null assertion) atau pemanggilan API Java yang mengembalikan platform type null. Solusi aman:\n1. Gunakan safe call `?.` (mis. `user?.name`).\n2. Gunakan Elvis operator `?:` untuk nilai fallback (mis. `name ?: \"Tamu\"`).\n3. Gunakan `?.let { ... }` bila ingin menjalankan blok kode hanya saat tidak null.",
+      "code_template": "",
+      "code_snippet": "fun formatDisplayName(rawName: String?): String {\n    // Hindari rawName!! — pakai safe call (?.) dan Elvis operator (?:)\n    return rawName?.trim()?.takeIf { it.isNotEmpty() } ?: \"Pengguna Tamu\"\n}",
+      "tags": ["error_handling", "null_safety"],
+      "min_sdk_version": "1.9.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "html_complete_page_structure",
+      "language": "html",
+      "intent": "create_ui",
+      "keywords": ["html", "html5", "struktur", "halaman", "ubah", "rapikan", "perbaiki", "style", "script", "web", "tampilan", "dark mode", "button"],
+      "question_examples": [
+        "rapikan struktur html5 halaman ini",
+        "ubah tampilan halaman html jadi lebih modern",
+        "bantu perbaiki file html dengan header dan tombol",
+        "buat halaman html5 lengkap dengan css dan javascript"
+      ],
+      "answer": "Struktur HTML5 yang baik perlu menyertakan `<!DOCTYPE html>`, `<html lang=\"id\">`, `<head>` (`meta charset` dan `viewport`), serta konten semantik di dalam `<body>` (`header`, `main`, `section`) sebelum `<script>` agar elemen DOM siap dirender.",
+      "code_template": "html_page_modern",
+      "tags": ["ui", "web", "html"],
+      "min_sdk_version": "",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "general_greeting_indonesian",
+      "language": "general",
+      "intent": "general_qa",
+      "keywords": ["halo", "hai", "hello", "bahasa indonesia", "bisa apa", "bantuan", "help", "fitur"],
+      "question_examples": [
+        "halo apakah bisa bahasa indonesia",
+        "hai kamu bisa bantu apa saja",
+        "bantuan cara menggunakan asisten lokal ini"
+      ],
+      "answer": "Halo! Ya, saya bisa berbahasa Indonesia dan berjalan **100% offline** di komputer Anda. Saya dapat membantu:\n- Membuat & mengedit kode untuk **Dart/Flutter, Kotlin, Python, JavaScript/TypeScript, Go, Rust, dan HTML/CSS**.\n- Menyebut file dengan **`@namafile`** atau drag-and-drop file ke chat untuk preview **Diff + Accept/Reject**.\n- Mencari API & `CHANGELOG` dari SDK lokal lewat tombol **Sync**.\n- Mempelajari pola baru dari Anda lewat tombol **Ajari Bot** (`/learn`).",
+      "code_template": "",
+      "code_snippet": "",
+      "tags": ["help", "general"],
+      "min_sdk_version": "",
+      "source": "Knowledge Base Lokal"
+    }
+  ]
+}
+

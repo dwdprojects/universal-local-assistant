@@ -1,0 +1,70 @@
+{# description: Struktur halaman HTML5 semantik modern dengan CSS responsif dan script interaktif #}
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ class_name | default('Halaman Web Lokal') }}</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #2563eb;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .container {
+      width: 100%;
+      max-width: 640px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.85rem; }
+    h2 { margin: 0 0 14px; font-size: 1.15rem; color: var(--muted); font-weight: 500; }
+    .btn {
+      padding: 10px 16px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #ffffff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { opacity: 0.92; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>{{ class_name | default('Selamat Datang') }}</h1>
+    <h2>Dibuat secara lokal oleh Universal Local Assistant</h2>
+    <p id="statusText">Klik tombol di bawah untuk menguji interaksi JavaScript.</p>
+    <button id="actionBtn" class="btn" type="button">Uji Aksi</button>
+  </main>
+
+  <script>
+    const btn = document.getElementById('actionBtn');
+    const statusText = document.getElementById('statusText');
+    let clicks = 0;
+
+    btn.addEventListener('click', () => {
+      clicks += 1;
+      statusText.textContent = `Tombol sudah diklik ${clicks} kali.`;
+    });
+  </script>
+</body>
+</html>
+

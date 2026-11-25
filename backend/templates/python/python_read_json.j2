@@ -1,0 +1,24 @@
+{# description: Fungsi membaca dan menyimpan file JSON di Python dengan pathlib #}
+import json
+from pathlib import Path
+from typing import Any
+
+
+def {{ function_name | default('read_json_file') }}(
+    file_path: str | Path = "{{ file_path | default('config.json') }}",
+) -> dict[str, Any]:
+    """Membaca file JSON UTF-8 secara aman menggunakan pathlib."""
+    path = Path(file_path)
+    if not path.exists():
+        raise FileNotFoundError(f"File tidak ditemukan: {path}")
+
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Format JSON tidak valid di {path}: {exc}") from exc
+
+    if not isinstance(data, dict):
+        raise ValueError("Root JSON harus berupa object (dict).")
+    return data
+

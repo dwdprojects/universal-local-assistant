@@ -1,0 +1,30 @@
+{# description: HTTP GET request aman dengan timeout di Kotlin (tanpa library eksternal) #}
+package {{ package_name | default('com.example.app.network') }}
+
+import java.net.HttpURLConnection
+import java.net.URL
+
+class {{ class_name | default('SimpleHttpClient') }} {
+    fun {{ function_name | default('fetchJson') }}(
+        endpoint: String = "{{ endpoint_url | default('http://127.0.0.1:8080/api/items') }}",
+        timeoutMs: Int = 15_000
+    ): Result<String> = runCatching {
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            setRequestProperty("Accept", "application/json")
+        }
+
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("HTTP $code saat memanggil $endpoint")
+            }
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+

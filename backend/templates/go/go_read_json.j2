@@ -1,0 +1,35 @@
+{# description: Fungsi membaca dan unmarshal file JSON di Go menggunakan os.ReadFile #}
+package {{ package_name | default('main') }}
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+)
+
+// {{ class_name | default('AppConfig') }} merepresentasikan struktur data file JSON.
+type {{ class_name | default('AppConfig') }} struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Enabled bool   `json:"enabled"`
+}
+
+// {{ function_name | default('ReadJSONFile') }} membaca file JSON dari disk dan melakukan unmarshal ke struct.
+func {{ function_name | default('ReadJSONFile') }}(filePath string) (*{{ class_name | default('AppConfig') }}, error) {
+	if filePath == "" {
+		filePath = "{{ file_path | default('config.json') }}"
+	}
+
+	raw, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("gagal membaca file %s: %w", filePath, err)
+	}
+
+	var cfg {{ class_name | default('AppConfig') }}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return nil, fmt.Errorf("gagal parse JSON %s: %w", filePath, err)
+	}
+
+	return &cfg, nil
+}
+

@@ -1,0 +1,50 @@
+{# description: StatefulWidget Flutter dengan pengelolaan state dasar #}
+import 'package:flutter/material.dart';
+
+class {{ widget_name | default('CounterCardWidget') }} extends StatefulWidget {
+  final String title;
+
+  const {{ widget_name | default('CounterCardWidget') }}({
+    super.key,
+    this.title = 'Contoh StatefulWidget',
+  });
+
+  @override
+  State<{{ widget_name | default('CounterCardWidget') }}> createState() =>
+      _{{ widget_name | default('CounterCardWidget') }}State();
+}
+
+class _{{ widget_name | default('CounterCardWidget') }}State
+    extends State<{{ widget_name | default('CounterCardWidget') }}> {
+  int _counter = 0;
+
+  void _increment() {
+    setState(() {
+      _counter++;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.all(16),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(widget.title, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            Text('Nilai saat ini: $_counter'),
+            const SizedBox(height: 12),
+            ElevatedButton(
+              onPressed: _increment,
+              child: const Text('Tambah'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+

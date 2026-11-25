@@ -1,0 +1,40 @@
+{# description: HTTP GET client dengan context dan timeout di Go #}
+package {{ package_name | default('main') }}
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
+)
+
+func {{ function_name | default('FetchJSON') }}(ctx context.Context, url string) (map[string]any, error) {
+	if url == "" {
+		url = "{{ endpoint_url | default('http://127.0.0.1:8080/api/items') }}"
+	}
+
+	client := &http.Client{Timeout: 15 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("gagal membuat HTTP request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("HTTP request gagal: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("status HTTP tidak terduga: %d", resp.StatusCode)
+	}
+
+	var payload map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, fmt.Errorf("gagal decode respons JSON: %w", err)
+	}
+	return payload, nil
+}
+
