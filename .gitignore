@@ -9,8 +9,10 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
-# Data runtime, memori sesi pribadi, screenshot, cache, & indeks lokal
+# Data runtime, memori sesi pribadi, screenshot, rekaman browser, cache, & indeks lokal
 backend/data/brain/
+backend/data/browser_recordings/
+backend/data/html_artifacts/
 backend/data/index.db
 backend/data/index.db-shm
 backend/data/index.db-wal
