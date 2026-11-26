@@ -411,6 +411,54 @@
       "source": "Knowledge Base Lokal"
     },
     {
+      "id": "dart_flutter_login_cubit_ui",
+      "language": "dart",
+      "intent": "create_ui",
+      "keywords": ["flutter", "dart", "ui", "halaman login", "form login", "cubit", "material 3", "validasi", "responsive", "mobile"],
+      "question_examples": [
+        "buat halaman login flutter pakai cubit dengan validasi",
+        "contoh ui form login material 3 flutter bloc cubit",
+        "bikin tampilan login mobile flutter responsif"
+      ],
+      "answer": "Halaman login Flutter Material 3 yang baik memisahkan state ke **`LoginCubit`** + **`LoginState`** (`Equatable`), membungkus form dengan `SafeArea` + `SingleChildScrollView` + `ConstrainedBox(maxWidth: 420)` agar aman dari `RenderFlex overflow` saat keyboard muncul, serta menggunakan **`BlocConsumer`** untuk menampilkan `SnackBar` (di `listener`) dan indikator loading tombol (di `builder`).",
+      "code_template": "dart_flutter_login_cubit_ui",
+      "tags": ["ui", "mobile", "cubit", "form"],
+      "min_sdk_version": "3.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "python_fastapi_rest_api",
+      "language": "python",
+      "intent": "http_request",
+      "keywords": ["python", "backend", "rest api", "api", "fastapi", "crud", "endpoint", "pydantic", "server"],
+      "question_examples": [
+        "buat backend rest api crud pakai python fastapi",
+        "contoh endpoint api python dengan validasi pydantic",
+        "bikin api server backend python"
+      ],
+      "answer": "Untuk membuat Backend REST API modern di Python, gunakan **FastAPI** dengan schema **Pydantic** agar validasi input, dokumentasi Swagger (`/docs`), dan kode status HTTP (`200`/`201`/`404`/`422`) otomatis rapi dan aman.",
+      "code_template": "python_fastapi_crud",
+      "tags": ["backend", "api", "crud"],
+      "min_sdk_version": "3.10.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "js_express_rest_api",
+      "language": "javascript",
+      "intent": "http_request",
+      "keywords": ["javascript", "nodejs", "express", "backend", "rest api", "api", "crud", "endpoint", "server"],
+      "question_examples": [
+        "buat backend rest api crud pakai nodejs express",
+        "contoh server api express javascript dengan validasi",
+        "bikin backend api javascript"
+      ],
+      "answer": "Di Node.js, **Express** memudahkan pembuatan REST API dengan `express.json()` untuk parsing body, validasi input eksplisit (`400 Bad Request`), status HTTP standar (`201 Created`, `404 Not Found`, `204 No Content`), dan global error handler middleware.",
+      "code_template": "js_express_rest_api",
+      "tags": ["backend", "api", "crud"],
+      "min_sdk_version": "18.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
       "id": "python_http_request",
       "language": "python",
       "intent": "http_request",

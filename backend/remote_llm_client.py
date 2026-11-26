@@ -13,6 +13,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from domain_prompts import build_domain_system_prompt
 from local_llm_client import is_casual_conversation, parse_llm_response
 
 
@@ -112,6 +113,7 @@ class OpenAICompatibleLLMClient:
         rag_context: str = "",
         history: list[dict[str, str]] | None = None,
         max_tokens: int = 1024,
+        language_hint: str = "",
     ) -> dict[str, Any]:
         started = time.monotonic()
         clean_base = (base_url or "").strip().rstrip("/")
@@ -130,12 +132,10 @@ class OpenAICompatibleLLMClient:
 
         endpoint = clean_base if clean_base.endswith("/chat/completions") else f"{clean_base}/chat/completions"
 
-        system_prompt = (
-            "Kamu adalah Coding Agent lokal serba bisa berbahasa Indonesia yang teliti, cepat, dan terstruktur "
-            "(seperti Antigravity). Gunakan FAKTA WORKSPACE, HASIL CLI, HASIL BROWSER AGENT, dan REFERENSI WEB LIVE "
-            "bila tersedia sebagai dasar jawaban yang akurat. Jangan mengarang error/baris kode yang tidak ada. "
-            "Untuk percakapan biasa atau penjelasan konsep, jawab dengan teks biasa rapi tanpa fence kode palsu. "
-            "Hanya keluarkan blok kode pemrograman asli (mis. ```dart, ```python, ```html) jika memang diminta membuat/memperbaiki kode."
+        system_prompt = build_domain_system_prompt(
+            message=user_message,
+            language=language_hint,
+            compact=False,
         )
 
         messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]

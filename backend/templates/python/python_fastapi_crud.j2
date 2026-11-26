@@ -1,0 +1,60 @@
+{# description: REST API CRUD Backend Python dengan FastAPI + Pydantic Validation #}
+from __future__ import annotations
+
+from fastapi import FastAPI, HTTPException, status
+from pydantic import BaseModel, Field
+
+app = FastAPI(title="{{ api_name | default('Local REST API') }}", version="1.0.0")
+
+
+class {{ model_name | default('Product') }}Create(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    price: float = Field(..., ge=0)
+    stock: int = Field(default=0, ge=0)
+
+
+class {{ model_name | default('Product') }}Out({{ model_name | default('Product') }}Create):
+    id: int
+
+
+_db: dict[int, {{ model_name | default('Product') }}Out] = {}
+_next_id = 1
+
+
+@app.get("/api/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/api/{{ resource_name | default('products') }}", response_model=list[{{ model_name | default('Product') }}Out])
+def list_items() -> list[{{ model_name | default('Product') }}Out]:
+    return list(_db.values())
+
+
+@app.post(
+    "/api/{{ resource_name | default('products') }}",
+    response_model={{ model_name | default('Product') }}Out,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_item(payload: {{ model_name | default('Product') }}Create) -> {{ model_name | default('Product') }}Out:
+    global _next_id
+    item = {{ model_name | default('Product') }}Out(id=_next_id, **payload.model_dump())
+    _db[_next_id] = item
+    _next_id += 1
+    return item
+
+
+@app.get("/api/{{ resource_name | default('products') }}/{item_id}", response_model={{ model_name | default('Product') }}Out)
+def get_item(item_id: int) -> {{ model_name | default('Product') }}Out:
+    item = _db.get(item_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Data tidak ditemukan.")
+    return item
+
+
+@app.delete("/api/{{ resource_name | default('products') }}/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_item(item_id: int) -> None:
+    if item_id not in _db:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Data tidak ditemukan.")
+    del _db[item_id]
+

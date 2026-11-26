@@ -1,0 +1,181 @@
+{# description: Halaman Login Flutter Material 3 + LoginCubit + BlocConsumer + Validasi Responsif #}
+import 'package:equatable/equatable.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+enum {{ feature_name | default('Login') }}Status { initial, loading, success, failure }
+
+class {{ feature_name | default('Login') }}State extends Equatable {
+  final {{ feature_name | default('Login') }}Status status;
+  final bool obscurePassword;
+  final String? errorMessage;
+
+  const {{ feature_name | default('Login') }}State({
+    this.status = {{ feature_name | default('Login') }}Status.initial,
+    this.obscurePassword = true,
+    this.errorMessage,
+  });
+
+  {{ feature_name | default('Login') }}State copyWith({
+    {{ feature_name | default('Login') }}Status? status,
+    bool? obscurePassword,
+    String? errorMessage,
+  }) {
+    return {{ feature_name | default('Login') }}State(
+      status: status ?? this.status,
+      obscurePassword: obscurePassword ?? this.obscurePassword,
+      errorMessage: errorMessage,
+    );
+  }
+
+  @override
+  List<Object?> get props => [status, obscurePassword, errorMessage];
+}
+
+class {{ feature_name | default('Login') }}Cubit extends Cubit<{{ feature_name | default('Login') }}State> {
+  {{ feature_name | default('Login') }}Cubit() : super(const {{ feature_name | default('Login') }}State());
+
+  void togglePasswordVisibility() {
+    emit(state.copyWith(obscurePassword: !state.obscurePassword));
+  }
+
+  Future<void> submit({required String email, required String password}) async {
+    emit(state.copyWith(status: {{ feature_name | default('Login') }}Status.loading));
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      if (isClosed) return;
+      if (!email.contains('@') || password.length < 6) {
+        emit(state.copyWith(
+          status: {{ feature_name | default('Login') }}Status.failure,
+          errorMessage: 'Email tidak valid atau password minimal 6 karakter.',
+        ));
+        return;
+      }
+      emit(state.copyWith(status: {{ feature_name | default('Login') }}Status.success));
+    } catch (e) {
+      if (isClosed) return;
+      emit(state.copyWith(
+        status: {{ feature_name | default('Login') }}Status.failure,
+        errorMessage: e.toString(),
+      ));
+    }
+  }
+}
+
+class {{ feature_name | default('Login') }}Page extends StatelessWidget {
+  const {{ feature_name | default('Login') }}Page({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => {{ feature_name | default('Login') }}Cubit(),
+      child: const _{{ feature_name | default('Login') }}View(),
+    );
+  }
+}
+
+class _{{ feature_name | default('Login') }}View extends StatefulWidget {
+  const _{{ feature_name | default('Login') }}View();
+
+  @override
+  State<_{{ feature_name | default('Login') }}View> createState() => _{{ feature_name | default('Login') }}ViewState();
+}
+
+class _{{ feature_name | default('Login') }}ViewState extends State<_{{ feature_name | default('Login') }}View> {
+  final _formKey = GlobalKey<FormState>();
+  final _emailCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onSubmit() {
+    if (_formKey.currentState?.validate() ?? false) {
+      context.read<{{ feature_name | default('Login') }}Cubit>().submit(
+            email: _emailCtrl.text.trim(),
+            password: _passCtrl.text,
+          );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: BlocConsumer<{{ feature_name | default('Login') }}Cubit, {{ feature_name | default('Login') }}State>(
+                listener: (context, state) {
+                  if (state.status == {{ feature_name | default('Login') }}Status.failure && state.errorMessage != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(state.errorMessage!)),
+                    );
+                  } else if (state.status == {{ feature_name | default('Login') }}Status.success) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Login berhasil!')),
+                    );
+                  }
+                },
+                builder: (context, state) {
+                  final isLoading = state.status == {{ feature_name | default('Login') }}Status.loading;
+                  return Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('Masuk Akun', style: Theme.of(context).textTheme.headlineMedium),
+                        const SizedBox(height: 8),
+                        Text('Silakan masukkan email dan password Anda.', style: Theme.of(context).textTheme.bodyMedium),
+                        const SizedBox(height: 24),
+                        TextFormField(
+                          controller: _emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'Email',
+                            prefixIcon: Icon(Icons.email_outlined),
+                            border: OutlineInputBorder(),
+                          ),
+                          validator: (v) => (v == null || !v.contains('@')) ? 'Masukkan email valid' : null,
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          controller: _passCtrl,
+                          obscureText: state.obscurePassword,
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            prefixIcon: const Icon(Icons.lock_outline),
+                            border: const OutlineInputBorder(),
+                            suffixIcon: IconButton(
+                              onPressed: () => context.read<{{ feature_name | default('Login') }}Cubit>().togglePasswordVisibility(),
+                              icon: Icon(state.obscurePassword ? Icons.visibility_off : Icons.visibility),
+                            ),
+                          ),
+                          validator: (v) => (v == null || v.length < 6) ? 'Minimal 6 karakter' : null,
+                        ),
+                        const SizedBox(height: 24),
+                        FilledButton(
+                          onPressed: isLoading ? null : _onSubmit,
+                          child: isLoading
+                              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Text('Masuk'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+

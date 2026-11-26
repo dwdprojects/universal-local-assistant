@@ -17,6 +17,8 @@ from typing import Any
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from domain_prompts import build_domain_system_prompt
+
 
 LANG_ALIASES: dict[str, str] = {
     "kt": "kotlin",
@@ -210,20 +212,16 @@ class LocalOllamaClient:
         num_ctx: int = 2048,
         num_predict: int = 512,
         images_base64: list[str] | None = None,
+        language_hint: str = "",
     ) -> dict[str, Any]:
-        """Meminta penalaran dari model Ollama lokal dengan konteks SDK + Docs + File + Gambar/OCR."""
+        """Meminta penalaran dari model Ollama lokal dengan prompt domain (Flutter/Web/API) + RAG."""
         started = time.monotonic()
         endpoint = f"{(ollama_url or self.base_url).rstrip('/')}/api/chat"
 
-        system_prompt = (
-            "Kamu adalah asisten AI lokal serba bisa berbahasa Indonesia (coding, arsitektur software, "
-            "debugging, teknologi, sains, maupun pertanyaan umum) dengan penalaran jelas dan terstruktur. "
-            "Jika diberikan REFERENSI WEB LIVE atau FAKTA FILE lokal, gunakan data tersebut untuk menjawab "
-            "secara akurat, mendalam, dan langsung ke inti (cantumkan nomor sitasi [1], [2] bila memakai referensi web). "
-            "Untuk percakapan biasa, sapaan, atau penjelasan konsep/gambar, jawab dengan teks biasa yang rapi "
-            "TANPA membungkus penjelasan dalam blok kode. "
-            "HANYA gunakan blok kode markdown dengan nama bahasa pemrograman asli (misalnya dart, kotlin, "
-            "python, html, javascript, go) bila pengguna memang meminta kode program atau perbaikan bug kode."
+        system_prompt = build_domain_system_prompt(
+            message=user_message,
+            language=language_hint,
+            compact=num_ctx < 4096,
         )
 
         # Pada konteks kecil (CPU-only), batasi riwayat agar prefill prompt jauh lebih cepat

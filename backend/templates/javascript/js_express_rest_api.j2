@@ -1,0 +1,43 @@
+{# description: REST API CRUD Backend Node.js / Express dengan Validasi & Error Handler #}
+import express from 'express';
+
+const app = express();
+app.use(express.json({ limit: '1mb' }));
+
+let nextId = 1;
+const items = new Map();
+
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok' });
+});
+
+app.get('/api/{{ resource_name | default('products') }}', (_req, res) => {
+  res.json({ status: 'ok', data: Array.from(items.values()) });
+});
+
+app.post('/api/{{ resource_name | default('products') }}', (req, res) => {
+  const { name, price = 0 } = req.body || {};
+  if (!name || typeof name !== 'string' || name.trim().length < 2) {
+    return res.status(400).json({ status: 'error', error: 'Field name wajib diisi minimal 2 karakter.' });
+  }
+  const item = { id: nextId++, name: name.trim(), price: Number(price) || 0 };
+  items.set(item.id, item);
+  return res.status(201).json({ status: 'ok', data: item });
+});
+
+app.delete('/api/{{ resource_name | default('products') }}/:id', (req, res) => {
+  const id = Number(req.params.id);
+  if (!items.has(id)) {
+    return res.status(404).json({ status: 'error', error: 'Data tidak ditemukan.' });
+  }
+  items.delete(id);
+  return res.status(204).send();
+});
+
+app.use((err, _req, res, _next) => {
+  res.status(500).json({ status: 'error', error: err.message || 'Internal Server Error' });
+});
+
+const PORT = Number(process.env.PORT || 3000);
+app.listen(PORT, () => console.log(`REST API berjalan di http://127.0.0.1:${PORT}`));
+
