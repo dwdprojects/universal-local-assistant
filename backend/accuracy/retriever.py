@@ -1,0 +1,505 @@
+"""Hybrid Retrieval + Rerank (Exact SDK Symbol + BM25 + TF-IDF Cosine + Fuzzy RRF).
+
+Menggabungkan empat sinyal lokal 100% from-scratch (tanpa model pre-trained):
+1. Exact symbol match pada tabel `symbols` SQLite hasil Local Knowledge Sync.
+2. Okapi BM25 murni (k1=1.5, b=0.75) atas Knowledge Base & dokumen lokal terindeks.
+3. TF-IDF cosine similarity (`scikit-learn`).
+4. Fuzzy token similarity (`rapidfuzz`).
+
+Kemudian melakukan Reciprocal Rank Fusion (RRF) + rerank berbasis:
+- Otoritas sumber: SDK resmi (1.25x) > Docs package (1.12x) > KB terverifikasi (1.08x) > Entry user (1.00x).
+- Kesesuaian versi SDK aktif (menurunkan skor & menandai `version_stale=True` bila usang).
+- Kesesuaian bahasa & intent (hanya jika ada kecocokan konten nyata).
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any
+
+from rapidfuzz import fuzz
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
+from db_manager import IndexDatabase
+from knowledge_base import GENERIC_QUERY_STOPWORDS, KnowledgeBase
+
+
+_LANG_AND_FILLER_TOKENS: set[str] = {
+    "dart", "flutter", "python", "py", "javascript", "js", "nodejs", "node",
+    "typescript", "ts", "go", "golang", "rust", "rs", "kotlin", "kt", "java",
+    "swift", "html", "css", "php", "ruby", "cpp", "csharp",
+    "cara", "memakai", "pakai", "gunakan", "menggunakan", "membuat", "buat",
+    "buatkan", "bikin", "contoh", "sintaks", "kode", "code", "fungsi", "function",
+    "class", "kelas", "bernama", "named", "nama",
+    "modul", "module", "paket", "package", "library", "crate", "versi", "version",
+    "pada", "untuk", "dengan", "dari", "dalam", "yang", "apa", "itu", "adalah",
+    "bagaimana", "jelaskan", "tulis", "tolong", "coba", "fiktif",
+}
+
+_USER_VAR_CONTEXT_RE = re.compile(
+    r"\b(?:bernama|named|class|kelas|widget|fungsi|function|file|dari|from|ke)\s+([a-zA-Z0-9_.-]{3,})",
+    re.IGNORECASE,
+)
+
+
+def _tokenize(text: str) -> list[str]:
+    return [t for t in re.findall(r"[a-zA-Z0-9_+#.-]{2,}", (text or "").lower())]
+
+
+def _content_tokens(text: str) -> list[str]:
+    toks = _tokenize(text)
+    filtered = [t for t in toks if t not in GENERIC_QUERY_STOPWORDS]
+    return filtered or toks
+
+
+def _topic_tokens(text: str) -> list[str]:
+    toks = _tokenize(text)
+    return [t for t in toks if t not in GENERIC_QUERY_STOPWORDS and t not in _LANG_AND_FILLER_TOKENS]
+
+
+def _parse_ver_tuple(ver: str) -> tuple[int, ...]:
+    nums = re.findall(r"\d+", ver or "")
+    return tuple(int(n) for n in nums[:3]) if nums else ()
+
+
+def is_version_compatible(active_ver: str, min_ver: str = "", max_ver: str = "") -> tuple[bool, str]:
+    """Mengecek apakah active_ver memenuhi rentang [min_ver, max_ver]."""
+    av = _parse_ver_tuple(active_ver)
+    if not av:
+        return True, ""
+    if min_ver:
+        mv = _parse_ver_tuple(min_ver)
+        if mv and av < mv:
+            return False, f"Membutuhkan SDK >= {min_ver} (terpasang {active_ver})."
+    if max_ver:
+        xv = _parse_ver_tuple(max_ver)
+        if xv and av > xv:
+            return False, f"Entri usang: berlaku hingga SDK <= {max_ver} (terpasang {active_ver})."
+    return True, ""
+
+
+@dataclass
+class RetrievedEvidence:
+    """Satu kandidat bukti hasil Hybrid Retrieval + Rerank."""
+
+    evidence_id: str
+    source_type: str  # 'sdk_symbol' | 'package_doc' | 'verified_kb' | 'user_kb'
+    source_label: str
+    authority_weight: float
+    language: str
+    intent: str
+    score: float
+    content_score: float
+    answer: str
+    code_template: str = ""
+    code_snippet: str = ""
+    sdk_version: str = ""
+    min_sdk_version: str = ""
+    max_sdk_version: str = ""
+    deprecated: bool = False
+    deprecated_replacement: str = ""
+    verified: bool = True
+    version_stale: bool = False
+    stale_reason: str = ""
+    signals: dict[str, float] = field(default_factory=dict)
+    entry: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "evidence_id": self.evidence_id,
+            "source_type": self.source_type,
+            "source_label": self.source_label,
+            "authority_weight": self.authority_weight,
+            "language": self.language,
+            "intent": self.intent,
+            "score": round(self.score, 4),
+            "content_score": round(self.content_score, 4),
+            "sdk_version": self.sdk_version,
+            "deprecated": self.deprecated,
+            "verified": self.verified,
+            "version_stale": self.version_stale,
+            "stale_reason": self.stale_reason,
+            "signals": {k: round(v, 4) for k, v in self.signals.items()},
+        }
+
+
+class _BM25Index:
+    """Indeks Okapi BM25 ringan murni Python."""
+
+    def __init__(self, k1: float = 1.5, b: float = 0.75) -> None:
+        self.k1 = k1
+        self.b = b
+        self.doc_freqs: Counter[str] = Counter()
+        self.doc_terms: list[Counter[str]] = []
+        self.doc_lens: list[int] = []
+        self.avg_dl: float = 1.0
+        self.n_docs: int = 0
+
+    def fit(self, corpus: list[str]) -> None:
+        self.doc_freqs.clear()
+        self.doc_terms = []
+        self.doc_lens = []
+        for doc in corpus:
+            toks = _tokenize(doc)
+            tf = Counter(toks)
+            self.doc_terms.append(tf)
+            self.doc_lens.append(len(toks))
+            for term in tf:
+                self.doc_freqs[term] += 1
+        self.n_docs = len(corpus)
+        self.avg_dl = (sum(self.doc_lens) / self.n_docs) if self.n_docs else 1.0
+
+    def score_all(self, query: str) -> list[float]:
+        if self.n_docs == 0:
+            return []
+        q_toks = _topic_tokens(query)
+        if not q_toks:
+            return [0.0] * self.n_docs
+        scores = [0.0] * self.n_docs
+        for term in q_toks:
+            df = self.doc_freqs.get(term, 0)
+            if df == 0:
+                continue
+            idf = math.log(1.0 + (self.n_docs - df + 0.5) / (df + 0.5))
+            for idx, tf_map in enumerate(self.doc_terms):
+                f = tf_map.get(term, 0)
+                if f == 0:
+                    continue
+                dl = self.doc_lens[idx]
+                denom = f + self.k1 * (1.0 - self.b + self.b * (dl / max(1.0, self.avg_dl)))
+                scores[idx] += idf * ((f * (self.k1 + 1.0)) / max(1e-9, denom))
+        # Normalisasi absolut berbasis panjang topik query (bukan s / max_s agar 1 kata lemah tidak jadi 1.0!)
+        ceiling = max(3.6, min(len(q_toks), 4) * 2.15)
+        return [min(1.0, s / ceiling) for s in scores]
+
+
+AUTHORITY_WEIGHTS: dict[str, float] = {
+    "sdk_symbol": 1.25,
+    "sdk_doc": 1.15,
+    "package_doc": 1.10,
+    "verified_kb": 1.06,
+    "user_kb": 1.00,
+}
+
+
+class HybridRetriever:
+    """Mesin Hybrid Retrieval (Exact Symbol + BM25 + TF-IDF + Fuzzy + RRF Rerank)."""
+
+    def __init__(self, kb: KnowledgeBase, db: IndexDatabase) -> None:
+        self.kb = kb
+        self.db = db
+        self._corpus_items: list[dict[str, Any]] = []
+        self._bm25 = _BM25Index()
+        self._vectorizer: TfidfVectorizer | None = None
+        self._tfidf_matrix: Any = None
+        self.rebuild()
+
+    def rebuild(self) -> int:
+        """Membangun ulang indeks BM25 & TF-IDF dari KB + dokumen lokal terindeks."""
+        items: list[dict[str, Any]] = []
+
+        # 1. Knowledge Base entries
+        for entry in self.kb.get_all_entries():
+            is_user = "self_learned" in (entry.get("tags") or []) and not entry.get("verified", False)
+            src_type = "user_kb" if is_user else "verified_kb"
+            examples = " ".join(str(x) for x in entry.get("question_examples", []))
+            keywords = " ".join(str(x) for x in entry.get("keywords", []))
+            tags = " ".join(str(x) for x in entry.get("tags", []))
+            doc_text = f"{examples} {examples} {keywords} {keywords} {entry.get('language', '')} {entry.get('intent', '')} {tags} {entry.get('answer', '')}"
+            items.append(
+                {
+                    "id": str(entry.get("id") or f"kb_{len(items)}"),
+                    "source_type": src_type,
+                    "source_label": str(entry.get("source") or "Knowledge Base Lokal"),
+                    "language": str(entry.get("language") or "general").lower(),
+                    "intent": str(entry.get("intent") or "general_qa").lower(),
+                    "answer": str(entry.get("answer") or ""),
+                    "code_template": str(entry.get("code_template") or ""),
+                    "code_snippet": str(entry.get("code_snippet") or ""),
+                    "sdk_version": str(entry.get("min_sdk_version") or ""),
+                    "min_sdk_version": str(entry.get("min_sdk_version") or ""),
+                    "max_sdk_version": str(entry.get("max_sdk_version") or ""),
+                    "verified": bool(entry.get("verified", not is_user)),
+                    "stale": bool(entry.get("stale", False)),
+                    "keywords": [str(k).lower() for k in entry.get("keywords", [])],
+                    "examples": [str(q).lower() for q in entry.get("question_examples", [])],
+                    "doc_text": doc_text,
+                    "entry": entry,
+                }
+            )
+
+        # 2. Dokumen lokal SDK / package terindeks di SQLite
+        try:
+            with self.db.connect() as conn:
+                rows = conn.execute(
+                    "SELECT id, title, language, source_name, sdk_version, doc_type, content FROM documents LIMIT 400"
+                ).fetchall()
+            for r in rows:
+                src_name = str(r["source_name"] or "Local Docs")
+                src_type = "sdk_doc" if "sdk" in src_name.lower() or r["doc_type"] == "sdk" else "package_doc"
+                snippet_txt = str(r["content"] or "")[:700].strip()
+                items.append(
+                    {
+                        "id": f"doc_{r['id']}",
+                        "source_type": src_type,
+                        "source_label": f"Docs Lokal: {r['title']} ({src_name})",
+                        "language": str(r["language"] or "general").lower(),
+                        "intent": "general_qa",
+                        "answer": snippet_txt,
+                        "code_template": "",
+                        "code_snippet": "",
+                        "sdk_version": str(r["sdk_version"] or ""),
+                        "min_sdk_version": "",
+                        "max_sdk_version": "",
+                        "verified": True,
+                        "stale": False,
+                        "keywords": _content_tokens(str(r["title"] or ""))[:8],
+                        "examples": [str(r["title"] or "").lower()],
+                        "doc_text": f"{r['title']} {r['title']} {src_name} {snippet_txt}",
+                        "entry": {},
+                    }
+                )
+        except Exception:
+            pass
+
+        self._corpus_items = items
+        corpus = [it["doc_text"] for it in items]
+        self._bm25.fit(corpus)
+        if corpus:
+            self._vectorizer = TfidfVectorizer(
+                lowercase=True,
+                ngram_range=(1, 2),
+                sublinear_tf=True,
+                token_pattern=r"(?u)\b[a-zA-Z0-9_+#.-]{2,}\b",
+            )
+            self._tfidf_matrix = self._vectorizer.fit_transform(corpus)
+        else:
+            self._vectorizer = None
+            self._tfidf_matrix = None
+        return len(items)
+
+    def _query_exact_symbols(self, query: str, language: str | None) -> list[RetrievedEvidence]:
+        """Exact & case-insensitive symbol lookup pada indeks SDK SQLite."""
+        tokens = [t for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", query or "") if t.lower() not in GENERIC_QUERY_STOPWORDS]
+        if not tokens:
+            return []
+        found: list[RetrievedEvidence] = []
+        norm_lang = (language or "").lower().strip()
+        try:
+            with self.db.connect() as conn:
+                for tok in list(dict.fromkeys(tokens))[:5]:
+                    if norm_lang and norm_lang != "unknown":
+                        rows = conn.execute(
+                            """
+                            SELECT symbol_name, kind, language, sdk_version, source_name,
+                                   file_path, line_number, doc_comment, signature,
+                                   deprecated, deprecated_replacement
+                            FROM symbols
+                            WHERE lower(symbol_name) = lower(?) AND lower(language) = ?
+                            LIMIT 3
+                            """,
+                            (tok, norm_lang),
+                        ).fetchall()
+                    else:
+                        rows = conn.execute(
+                            """
+                            SELECT symbol_name, kind, language, sdk_version, source_name,
+                                   file_path, line_number, doc_comment, signature,
+                                   deprecated, deprecated_replacement
+                            FROM symbols
+                            WHERE lower(symbol_name) = lower(?)
+                            LIMIT 3
+                            """,
+                            (tok,),
+                        ).fetchall()
+                    for r in rows:
+                        dep_note = (
+                            f" [DEPRECATED: {r['deprecated_replacement']}]"
+                            if r["deprecated"]
+                            else ""
+                        )
+                        sig = r["signature"] or f"{r['kind']} {r['symbol_name']}"
+                        doc_c = (r["doc_comment"] or "").strip()
+                        sdk_ver_lbl = f" {r['sdk_version']}" if r["sdk_version"] else ""
+                        ans = f"Simbol SDK **`{r['symbol_name']}`** (`{r['kind']}`): `{sig}`.{dep_note}"
+                        if doc_c:
+                            ans += f"\n{doc_c[:360]}"
+                        found.append(
+                            RetrievedEvidence(
+                                evidence_id=f"sym:{r['language']}:{r['symbol_name']}:{r['line_number']}",
+                                source_type="sdk_symbol",
+                                source_label=f"{r['source_name']}{sdk_ver_lbl} - {r['file_path']} (baris {r['line_number']})",
+                                authority_weight=AUTHORITY_WEIGHTS["sdk_symbol"],
+                                language=str(r["language"]).lower(),
+                                intent="general_qa",
+                                score=0.92 if not r["deprecated"] else 0.78,
+                                content_score=0.90,
+                                answer=ans,
+                                code_snippet=sig,
+                                sdk_version=str(r["sdk_version"] or ""),
+                                deprecated=bool(r["deprecated"]),
+                                deprecated_replacement=str(r["deprecated_replacement"] or ""),
+                                verified=True,
+                                signals={"exact_symbol": 1.0, "bm25": 0.0, "tfidf": 0.0, "fuzzy": 1.0},
+                            )
+                        )
+        except Exception:
+            return []
+        return found
+
+    def _fuzzy_score(self, query_lower: str, q_tokens: list[str], item: dict[str, Any]) -> float:
+        kws = [k for k in item["keywords"] if k not in GENERIC_QUERY_STOPWORDS and k not in _LANG_AND_FILLER_TOKENS and k != item["language"]]
+        kw_hits = 0.0
+        for kw in kws:
+            if kw in query_lower:
+                kw_hits += 1.0
+            elif q_tokens:
+                best = max(fuzz.ratio(kw, t) for t in q_tokens)
+                if best >= 86:
+                    kw_hits += 0.7
+        kw_ratio = min(1.0, kw_hits / max(1, min(len(kws), 4)))
+
+        clean_q = " ".join(q_tokens) if q_tokens else query_lower
+        ex_ratio = 0.0
+        if item["examples"] and clean_q:
+            ex_clean = [" ".join(_topic_tokens(ex)) for ex in item["examples"]]
+            ex_clean = [e for e in ex_clean if e]
+            if ex_clean:
+                ex_ratio = max(fuzz.token_set_ratio(clean_q, e) for e in ex_clean) / 100.0
+        if kw_hits == 0:
+            ex_ratio *= 0.35
+        return 0.60 * kw_ratio + 0.40 * ex_ratio
+
+    def retrieve(
+        self,
+        query: str,
+        language: str | None = None,
+        intent: str | None = None,
+        active_sdk_versions: dict[str, str] | None = None,
+        top_k: int = 5,
+    ) -> list[RetrievedEvidence]:
+        """Menjalankan Hybrid Retrieval (Exact Symbol + BM25 + TF-IDF + Fuzzy) lalu RRF + Rerank."""
+        q_clean = (query or "").strip()
+        if not q_clean:
+            return []
+        q_low = q_clean.lower()
+        q_toks = _content_tokens(q_low)
+        norm_lang = language.lower().strip() if language and language != "unknown" else None
+        norm_intent = intent.lower().strip() if intent else None
+        sdk_map = {k.lower(): v for k, v in (active_sdk_versions or {}).items()}
+
+        results: list[RetrievedEvidence] = []
+
+        # 1. Exact SDK Symbol matches
+        results.extend(self._query_exact_symbols(q_clean, norm_lang))
+
+        # 2. BM25 + TF-IDF + Fuzzy pada corpus KB + Docs
+        if self._corpus_items and self._vectorizer is not None and self._tfidf_matrix is not None:
+            topic_toks = _topic_tokens(q_low)
+            topic_query = " ".join(topic_toks) if topic_toks else q_clean
+            bm25_scores = self._bm25.score_all(q_clean)
+            tfidf_scores = cosine_similarity(self._vectorizer.transform([topic_query]), self._tfidf_matrix).flatten()
+            fuzzy_scores = [self._fuzzy_score(q_low, topic_toks or q_toks, it) for it in self._corpus_items]
+
+            # Hitung rank per metode untuk Reciprocal Rank Fusion (RRF, k=60)
+            n = len(self._corpus_items)
+            bm25_ranks = {idx: rank for rank, idx in enumerate(sorted(range(n), key=lambda i: bm25_scores[i], reverse=True), start=1)}
+            tfidf_ranks = {idx: rank for rank, idx in enumerate(sorted(range(n), key=lambda i: float(tfidf_scores[i]), reverse=True), start=1)}
+            fuzzy_ranks = {idx: rank for rank, idx in enumerate(sorted(range(n), key=lambda i: fuzzy_scores[i], reverse=True), start=1)}
+
+            for idx, it in enumerate(self._corpus_items):
+                b_sc = float(bm25_scores[idx])
+                t_sc = float(tfidf_scores[idx])
+                f_sc = float(fuzzy_scores[idx])
+                # Normalisasi RRF ke [0, 1] relatif terhadap rank #1 di ketiga sinyal
+                rrf_raw = (1.0 / (60 + bm25_ranks[idx])) + (1.0 / (60 + tfidf_ranks[idx])) + (1.0 / (60 + fuzzy_ranks[idx]))
+                rrf_norm = rrf_raw / (3.0 / 61.0)
+
+                # Weighted content score (ketat agar query out-of-domain tetap rendah -> Abstain!)
+                content_sc = 0.35 * t_sc + 0.30 * b_sc + 0.35 * f_sc
+                if max(t_sc, f_sc) < 0.16 and b_sc < 0.35:
+                    content_sc *= 0.45
+
+                # Guard out-of-domain & unknown technical entity (OOV):
+                # Bila query menyebut entitas/API asing (df==0, mis. 'quantumdb' / 'AstroBladeX')
+                # bukan nama variabel kustom user (`bernama X`, `class X`, `dari X.json`)
+                # dan kecocokan topik lemah -> turunkan skor agar gerbang ABSTAIN bekerja jujur!
+                if topic_toks:
+                    user_var_toks = {m.group(1).lower() for m in _USER_VAR_CONTEXT_RE.finditer(q_clean)}
+                    eval_topics = [tok for tok in topic_toks if tok not in user_var_toks] or topic_toks
+                    doc_low = it["doc_text"].lower()
+                    matched_topics = [tok for tok in eval_topics if tok in doc_low]
+                    topic_cov = len(matched_topics) / len(eval_topics)
+                    unknown_entities = [
+                        tok
+                        for tok in eval_topics
+                        if self._bm25.doc_freqs.get(tok, 0) == 0
+                        and len(tok) >= 6
+                        and tok not in doc_low
+                    ]
+                    if len(matched_topics) == 0 and b_sc <= 0.0 and t_sc < 0.14:
+                        content_sc *= 0.18
+                    elif unknown_entities and (len(matched_topics) <= 1 or topic_cov <= 0.45):
+                        content_sc *= 0.32
+
+                # Gabungkan content score + RRF nhẹ
+                fused = 0.82 * content_sc + 0.18 * (rrf_norm * content_sc)
+
+                # Rerank: otoritas sumber
+                auth_w = AUTHORITY_WEIGHTS.get(it["source_type"], 1.0)
+                score = fused * (0.90 + 0.10 * auth_w)
+
+                # Rerank: kesesuaian bahasa & intent (hanya jika content_sc bermakna)
+                lang_match = bool(norm_lang and it["language"] == norm_lang)
+                intent_match = bool(norm_intent and it["intent"] == norm_intent)
+                if norm_lang:
+                    if lang_match and content_sc >= 0.22:
+                        score += min(0.16, 0.30 * content_sc)
+                    elif not lang_match and it["language"] != "general":
+                        score *= 0.35
+                if norm_intent and intent_match and content_sc >= 0.22:
+                    score += min(0.08, 0.16 * content_sc)
+
+                # Rerank: kesesuaian versi SDK & stale check
+                active_v = sdk_map.get(it["language"], "")
+                ver_ok, ver_reason = is_version_compatible(active_v, it["min_sdk_version"], it["max_sdk_version"])
+                is_stale = bool(it["stale"] or not ver_ok)
+                if is_stale:
+                    score *= 0.62
+
+                results.append(
+                    RetrievedEvidence(
+                        evidence_id=it["id"],
+                        source_type=it["source_type"],
+                        source_label=it["source_label"],
+                        authority_weight=auth_w,
+                        language=it["language"],
+                        intent=it["intent"],
+                        score=round(min(1.0, max(0.0, score)), 4),
+                        content_score=round(min(1.0, max(0.0, content_sc)), 4),
+                        answer=it["answer"],
+                        code_template=it["code_template"],
+                        code_snippet=it["code_snippet"],
+                        sdk_version=active_v or it["sdk_version"],
+                        min_sdk_version=it["min_sdk_version"],
+                        max_sdk_version=it["max_sdk_version"],
+                        verified=it["verified"],
+                        version_stale=is_stale,
+                        stale_reason=ver_reason or ("Entri ditandai stale pasca update SDK." if it["stale"] else ""),
+                        signals={
+                            "exact_symbol": 0.0,
+                            "bm25": b_sc,
+                            "tfidf": t_sc,
+                            "fuzzy": f_sc,
+                            "rrf": rrf_norm,
+                        },
+                        entry=it["entry"],
+                    )
+                )
+
+        results.sort(key=lambda r: (r.score, r.authority_weight), reverse=True)
+        return results[:top_k]
