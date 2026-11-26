@@ -160,8 +160,97 @@ class OSNavigator:
         return folders
 
     # ------------------------------------------------------------------
-    # Resolusi path cerdas lintas OS (absolut, ~, alias, relatif, case-insensitive)
+    # Ekstraksi & Resolusi path cerdas lintas OS (termasuk nama berspasi!)
     # ------------------------------------------------------------------
+
+    def extract_explicit_os_path(self, message: str) -> str | None:
+        """Mengekstrak path absolut/home lintas OS (Linux/macOS/Windows) termasuk yang mengandung spasi.
+
+        Contoh yang didukung:
+        - `bisa tau di dalam ini ada apa : /home/dwddiki/Music/Best Solawat`
+        - `di /home/dwddiki/Music/Best Solawat ada lagu apa saja?`
+        - `cek ~/Documents/Programming/Python/DWD AI`
+        - `isi C:\\Users\\Diki\\My Documents\\Flutter App`
+        """
+        text = (message or "").strip()
+        if not text:
+            return None
+
+        # 1. Cek path di dalam tanda kutip atau backtick lebih dulu
+        quoted = re.search(
+            r"""[`'"]((?:~[\\/]|[a-zA-Z]:[\\/]|/(?:home|Users|mnt|media|opt|var|etc|tmp|srv|root|usr|Volumes)[\\/])[^`'"\n]+)[`'"]""",
+            text,
+        )
+        if quoted:
+            return quoted.group(1).strip()
+
+        # 2. Deteksi path eksplisit tanpa kutip (termasuk spasi)
+        pattern = re.compile(
+            r"((?:~[\\/]|[a-zA-Z]:[\\/]|/(?:home|Users|mnt|media|opt|var|etc|tmp|srv|root|usr|Volumes)(?:[\\/]|$))[^\n?\"'<>|;]*)"
+        )
+        m = pattern.search(text)
+        if not m:
+            return None
+
+        raw = m.group(1).strip().rstrip(".,!?:;)")
+        if not raw:
+            return None
+
+        # Jika path penuh langsung ada di disk -> kembalikan persis!
+        expanded = Path(os.path.expanduser(raw))
+        if expanded.exists():
+            return raw
+
+        # Jika di belakang path masih ada kata pertanyaan (mis. "/home/x/Music/Best Solawat ada apa aja"),
+        # pangkas kata dari kanan satu per satu sampai menemukan path nyata yang ada di disk!
+        words = raw.split()
+        for cut in range(len(words) - 1, 0, -1):
+            candidate = " ".join(words[:cut]).rstrip(".,!?:;)")
+            if not candidate:
+                break
+            if Path(os.path.expanduser(candidate)).exists():
+                return candidate
+            # Coba juga pencocokan case-insensitive lewat _resolve_segments
+            if self.resolve_path(candidate) is not None:
+                return candidate
+
+        # Jika tetap belum ada di disk, bersihkan ekor kata sambung umum lalu kembalikan
+        # agar tetap ditangani secara lokal (TIDAK bocor ke Web Search!).
+        cleaned = re.sub(
+            r"\s+(?:ada\s+apa.*|ada\s+file.*|isinya\s+apa.*|itu\s+apa.*|dong|ya|sekarang)$",
+            "",
+            raw,
+            flags=re.IGNORECASE,
+        ).strip()
+        return cleaned or raw
+
+    def describe_missing_path(self, raw_path: str) -> str:
+        """Penjelasan jujur bila path lokal tidak ditemukan + daftar isi folder induk terdekat."""
+        p = Path(os.path.expanduser(raw_path))
+        lines = [
+            f"Path lokal **`{raw_path}`** tidak ditemukan di komputer ini.",
+        ]
+        # Cari folder induk terdekat yang ada
+        parent = p.parent
+        depth = 0
+        while parent != parent.parent and not parent.exists() and depth < 5:
+            parent = parent.parent
+            depth += 1
+
+        if parent.exists() and parent.is_dir():
+            try:
+                children = sorted(
+                    [c.name + ("/" if c.is_dir() else "") for c in parent.iterdir() if not c.name.startswith(".")],
+                    key=str.lower,
+                )
+                if children:
+                    sample = ", ".join(f"`{c}`" for c in children[:15])
+                    lines.append(f"- **Isi yang ada di `{parent}`**: {sample}")
+                else:
+                    lines.append(f"- Folder induk `{parent}` ada, tetapi saat ini kosong.")
+            except PermissionError:
+                lines.append(f"- Izin akses ditolak untuk membaca folder induk `{parent}`.")
+        return "\n".join(lines)
 
     @staticmethod
     def _find_child_ci(parent: Path, name: str) -> Path | None:
@@ -376,12 +465,17 @@ class OSNavigator:
         except PermissionError:
             return {"ok": False, "error": f"Izin akses ditolak untuk membaca folder: {path}"}
 
+        total_dirs_count = 0
+        total_files_count = 0
+        total_size_bytes = 0
+
         for item in entries:
             if item.name.startswith(".") and item.name not in (".vscode",):
                 continue
             if item.is_dir():
                 if item.name in SKIP_DIRS:
                     continue
+                total_dirs_count += 1
                 proj = self.detect_project_in_dir(item)
                 if proj:
                     detected_projects.append(proj)
@@ -405,11 +499,13 @@ class OSNavigator:
                         }
                     )
             elif item.is_file():
+                total_files_count += 1
+                try:
+                    size_bytes = item.stat().st_size
+                except OSError:
+                    size_bytes = 0
+                total_size_bytes += size_bytes
                 if len(files) < max_entries:
-                    try:
-                        size_bytes = item.stat().st_size
-                    except OSError:
-                        size_bytes = 0
                     files.append(
                         {
                             "name": item.name,
@@ -427,6 +523,9 @@ class OSNavigator:
             "is_project": self_project is not None,
             "current_project": self_project,
             "detected_projects": detected_projects[:15],
+            "total_directories": total_dirs_count,
+            "total_files": total_files_count,
+            "total_size_bytes": total_size_bytes,
             "directories": subdirs,
             "files": files,
             "total_dirs_shown": len(subdirs),
@@ -533,6 +632,56 @@ class OSNavigator:
             "content": text[:max_chars],
         }
 
+    def compute_recursive_size(self, target_dir: str | Path, max_files: int = 80000) -> dict[str, Any]:
+        """Menghitung total ukuran rekursif (GB/MB/KB), jumlah file, & 5 item terbesar di folder OS."""
+        path = Path(target_dir).expanduser().resolve()
+        if not path.exists() or not path.is_dir():
+            return {"ok": False, "error": f"Folder tidak ditemukan: {path}"}
+
+        total_bytes = 0
+        total_files = 0
+        total_dirs = 0
+        truncated = False
+        top_files: list[tuple[int, str]] = []
+
+        for root, dirs, files in os.walk(path, followlinks=False):
+            total_dirs += len(dirs)
+            for fname in files:
+                total_files += 1
+                fpath = os.path.join(root, fname)
+                try:
+                    sz = os.path.getsize(fpath)
+                except OSError:
+                    sz = 0
+                total_bytes += sz
+                if len(top_files) < 5 or sz > top_files[-1][0]:
+                    rel = os.path.relpath(fpath, path)
+                    top_files.append((sz, rel))
+                    top_files.sort(key=lambda x: x[0], reverse=True)
+                    top_files = top_files[:5]
+                if total_files >= max_files:
+                    truncated = True
+                    break
+            if truncated:
+                break
+
+        gb = total_bytes / (1024 ** 3)
+        mb = total_bytes / (1024 ** 2)
+        return {
+            "ok": True,
+            "path": str(path),
+            "total_bytes": total_bytes,
+            "total_gb": round(gb, 2),
+            "total_mb": round(mb, 1),
+            "total_files": total_files,
+            "total_dirs": total_dirs,
+            "truncated": truncated,
+            "largest_files": [
+                {"relative_path": rel, "size_bytes": sz, "size_mb": round(sz / (1024 ** 2), 1)}
+                for sz, rel in top_files
+            ],
+        }
+
     def format_directory_markdown(self, info: dict[str, Any], os_info: dict[str, Any]) -> str:
         """Memformat hasil inspeksi folder OS menjadi ringkasan Markdown yang jelas."""
         if not info.get("ok"):
@@ -560,14 +709,36 @@ class OSNavigator:
                 lines.append(f"- `{rel}` — **{p['project_type']}** (`{p['marker_file']}`)")
 
         dirs = info.get("directories", [])
-        if dirs:
-            dir_names = ", ".join(f"`{d['name']}/`" for d in dirs[:18])
-            lines.append(f"\n**Subfolder ({len(dirs)}):** {dir_names}")
-
         files = info.get("files", [])
+        total_dirs = info.get("total_directories", len(dirs))
+        total_files = info.get("total_files", len(files))
+        total_bytes = int(info.get("total_size_bytes") or 0)
+
+        def _fmt_size(sz: int) -> str:
+            if sz >= 1024 * 1024:
+                return f"{sz / (1024 * 1024):.1f} MB"
+            if sz >= 1024:
+                return f"{sz / 1024:.1f} KB"
+            return f"{sz} B"
+
+        if total_dirs == 0 and total_files == 0:
+            lines.append("- Folder ini saat ini **kosong** (0 subfolder, 0 file).")
+        else:
+            size_note = f", total ukuran file: `{_fmt_size(total_bytes)}`" if total_bytes > 0 else ""
+            lines.append(f"- **Ringkasan Isi**: `{total_dirs}` subfolder, `{total_files}` file{size_note}")
+
+        if dirs:
+            dir_names = ", ".join(f"`{d['name']}/`" for d in dirs[:20])
+            more_d = f" *(+{total_dirs - len(dirs[:20])} lainnya)*" if total_dirs > 20 else ""
+            lines.append(f"\n**Subfolder ({total_dirs}):** {dir_names}{more_d}")
+
         if files:
-            file_names = ", ".join(f"`{f['name']}`" for f in files[:18])
-            lines.append(f"**File ({len(files)}):** {file_names}")
+            lines.append(f"\n**Daftar File ({total_files}):**")
+            for f in files[:25]:
+                sz = _fmt_size(int(f.get("size_bytes") or 0))
+                lines.append(f"- `{f['name']}` ({sz})")
+            if total_files > 25:
+                lines.append(f"- *...dan {total_files - 25} file lainnya.*")
 
         lines.append(
             "\n*Tip: Anda bisa lanjut mengetik `masuk ke folder <nama>`, `baca proyek <nama>`, `cari <kata> di sini`, atau pakai `@` + path folder.*"

@@ -196,7 +196,7 @@ def is_vision_model(model_name: str) -> bool:
 class LocalOllamaClient:
     """Klien ringan untuk Ollama lokal (`127.0.0.1:11434`) dengan proteksi timeout."""
 
-    def __init__(self, base_url: str = "http://127.0.0.1:11434", timeout: int = 45) -> None:
+    def __init__(self, base_url: str = "http://127.0.0.1:11434", timeout: int = 85) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
 
@@ -216,24 +216,32 @@ class LocalOllamaClient:
         endpoint = f"{(ollama_url or self.base_url).rstrip('/')}/api/chat"
 
         system_prompt = (
-            "Kamu adalah asisten coding lokal berbahasa Indonesia yang ramah, ringkas, dan akurat. "
-            "Untuk sapaan, percakapan biasa, atau penjelasan singkat (termasuk menjelaskan isi screenshot/gambar), "
-            "jawab dengan teks biasa yang jelas TANPA membungkus penjelasan dalam blok kode atau tanda backtick. "
+            "Kamu adalah asisten AI lokal serba bisa berbahasa Indonesia (coding, arsitektur software, "
+            "debugging, teknologi, sains, maupun pertanyaan umum) dengan penalaran jelas dan terstruktur. "
+            "Jika diberikan REFERENSI WEB LIVE atau FAKTA FILE lokal, gunakan data tersebut untuk menjawab "
+            "secara akurat, mendalam, dan langsung ke inti (cantumkan nomor sitasi [1], [2] bila memakai referensi web). "
+            "Untuk percakapan biasa, sapaan, atau penjelasan konsep/gambar, jawab dengan teks biasa yang rapi "
+            "TANPA membungkus penjelasan dalam blok kode. "
             "HANYA gunakan blok kode markdown dengan nama bahasa pemrograman asli (misalnya dart, kotlin, "
             "python, html, javascript, go) bila pengguna memang meminta kode program atau perbaikan bug kode."
         )
 
+        # Pada konteks kecil (CPU-only), batasi riwayat agar prefill prompt jauh lebih cepat
+        max_turns = 3 if num_ctx >= 4096 else 2
+        u_cap = 260 if num_ctx >= 4096 else 160
+        a_cap = 320 if num_ctx >= 4096 else 180
+
         messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
-        for turn in (history or [])[-3:]:
+        for turn in (history or [])[-max_turns:]:
             u_txt = str(turn.get("user") or "").strip()
             a_txt = str(turn.get("assistant") or "").strip()
             if u_txt:
-                messages.append({"role": "user", "content": u_txt[:260]})
+                messages.append({"role": "user", "content": u_txt[:u_cap]})
             if a_txt:
-                messages.append({"role": "assistant", "content": a_txt[:320]})
+                messages.append({"role": "assistant", "content": a_txt[:a_cap]})
 
         full_user = user_message
-        rag_limit = 6000 if num_ctx >= 4096 else 3200
+        rag_limit = 5500 if num_ctx >= 4096 else 1800
         if rag_context.strip() and not is_casual_conversation(user_message):
             full_user = (
                 f"Konteks lokal yang relevan:\n"
@@ -260,11 +268,12 @@ class LocalOllamaClient:
             {
                 "model": model,
                 "stream": False,
+                "keep_alive": "20m",
                 "messages": messages,
                 "options": {
                     "temperature": 0.2,
                     "num_ctx": int(max(1024, min(num_ctx, 16384))),
-                    "num_predict": int(max(256, min(num_predict, 4096))),
+                    "num_predict": int(max(160, min(num_predict, 4096))),
                 },
             }
         ).encode("utf-8")
@@ -311,6 +320,19 @@ class LocalOllamaClient:
             }
         except Exception as exc:
             elapsed_ms = int((time.monotonic() - started) * 1000)
+            err_txt = str(exc)
+            if "timed out" in err_txt.lower() or isinstance(exc, TimeoutError):
+                return {
+                    "ok": False,
+                    "available": True,
+                    "model": model,
+                    "latency_ms": elapsed_ms,
+                    "error": (
+                        f"Ollama model `{model}` melebihi batas waktu ({self.timeout} dtk) di CPU. "
+                        "Biasanya terjadi saat model baru pertama kali dimuat ke RAM (cold-start) atau CPU sedang padat. "
+                        "Coba kirim ulang sekali lagi (model kini sudah hangat di RAM), atau gunakan mode `Classic` untuk respons instan."
+                    ),
+                }
             return {
                 "ok": False,
                 "available": False,
