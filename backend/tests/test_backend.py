@@ -1550,6 +1550,325 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         self.assertEqual(res_js["proposed_changes"][0]["file_name"], "diki.js")
         self.assertEqual(res_js["proposed_changes"][0]["language"], "javascript")
 
+    def test_24_local_math_utilities_domain_prompts_and_fullstack_templates(self) -> None:
+        """Verifikasi kalkulator lokal (5 + 6 = 11 tanpa Wikipedia), Auto AI fast-path, domain prompt, & template Flutter/Backend API."""
+        from domain_prompts import build_domain_system_prompt, detect_engineering_domain
+
+        # 1. "5 + 6 berapa ?" di Classic maupun Auto dengan Web Search ON -> WAJIB 11 instan, 0 Wikipedia!
+        for mode in ("classic", "auto"):
+            res_math = self.client.post(
+                "/chat",
+                json={
+                    "message": "5 + 6 berapa ?",
+                    "engine_mode": mode,
+                    "online_docs_enabled": True,
+                    "context": {"languageId": "javascript", "fileName": "hafiz.js"},
+                },
+            ).get_json()
+            self.assertEqual(res_math["status"], "ok")
+            self.assertEqual(res_math["analysis"]["intent"], "local_math")
+            self.assertIn("11", res_math["answer"])
+            self.assertFalse(res_math["flags"]["online_docs_used"])
+            self.assertEqual(res_math["web_references"], [])
+
+        # 2. Persentase & konversi unit lokal
+        res_pct = self.client.post(
+            "/chat",
+            json={"message": "20% dari 500000 berapa?", "engine_mode": "classic", "online_docs_enabled": True},
+        ).get_json()
+        self.assertIn("100.000", res_pct["answer"])
+
+        res_mb = self.client.post(
+            "/chat",
+            json={"message": "2048 MB berapa GB?", "engine_mode": "classic", "online_docs_enabled": True},
+        ).get_json()
+        self.assertIn("2 GB", res_mb["answer"])
+
+        # 3. Domain-specialized engineering prompts (Flutter/Mobile, Web UI, Backend API)
+        self.assertEqual(detect_engineering_domain("buat halaman login flutter cubit", "dart"), "flutter_mobile")
+        self.assertEqual(detect_engineering_domain("buat rest api crud pakai fastapi", "python"), "backend_api")
+        self.assertEqual(detect_engineering_domain("buat navbar responsive html tailwind", "html"), "web_ui")
+        self.assertIn("isClosed", build_domain_system_prompt("buat cubit login flutter", "dart"))
+        self.assertIn("SQL Injection", build_domain_system_prompt("buat backend rest api", "python"))
+
+        # 4. Template siap pakai: Flutter Login Cubit UI + FastAPI Backend API + Express Backend API
+        res_fl = self.client.post(
+            "/chat",
+            json={"message": "buat halaman login flutter pakai cubit dengan validasi", "engine_mode": "classic"},
+        ).get_json()
+        self.assertIn("LoginCubit", res_fl["code"])
+        self.assertIn("BlocConsumer", res_fl["code"])
+
+        res_fa = self.client.post(
+            "/chat",
+            json={"message": "buat backend rest api crud pakai python fastapi", "engine_mode": "classic"},
+        ).get_json()
+        self.assertIn("FastAPI", res_fa["code"])
+        self.assertIn("BaseModel", res_fa["code"])
+
+        res_ex = self.client.post(
+            "/chat",
+            json={"message": "buat backend rest api crud pakai nodejs express", "engine_mode": "classic"},
+        ).get_json()
+        self.assertIn("express()", res_ex["code"])
+
+    def test_25_accuracy_engine_golden_set_and_metrics_endpoints(self) -> None:
+        """Verifikasi Golden Set 100 kasus (5 bahasa), abstain tanpa halusinasi, CodeVerifier, /eval & /metrics."""
+        ev = self.client.post("/eval", json={"notes": "Baseline test_25"}).get_json()
+        self.assertEqual(ev["status"], "ok")
+        self.assertEqual(ev["total_cases"], 100)
+        self.assertEqual(ev["in_domain_cases"], 80)
+        self.assertEqual(ev["should_abstain_cases"], 20)
+
+        m = ev["metrics"]
+        self.assertGreaterEqual(m["precision_at_1"], 0.95)
+        self.assertGreaterEqual(m["recall_at_k"], 0.95)
+        self.assertGreaterEqual(m["abstain_accuracy"], 0.95)
+        self.assertLessEqual(m["hallucination_rate"], 0.05)
+        self.assertEqual(m["code_pass_rate"], 1.0)
+        self.assertLess(m["calibration_error"], 0.25)
+
+        for lang in ("dart", "python", "javascript", "go", "rust"):
+            self.assertIn(lang, ev["per_language"])
+            self.assertEqual(ev["per_language"][lang]["total"], 20)
+
+        # GET /eval & GET /metrics mengembalikan riwayat tren evaluasi
+        ev_hist = self.client.get("/eval").get_json()
+        self.assertEqual(ev_hist["status"], "ok")
+        self.assertIsNotNone(ev_hist["latest"])
+        self.assertGreaterEqual(len(ev_hist["history"]), 1)
+
+        metrics = self.client.get("/metrics").get_json()
+        self.assertEqual(metrics["status"], "ok")
+        self.assertEqual(metrics["brain_mode"], "from_scratch")
+        self.assertGreater(metrics["verified_entries_count"], 15)
+        self.assertIsNotNone(metrics["latest_eval"])
+
+    def test_26_e2e_self_learning_abstain_correct_verify_promote_requery(self) -> None:
+        """Deliverable 7.4(a): tanya -> abstain -> user Confirm/Correct -> verifikasi -> promote -> tanya lagi -> benar + sumber."""
+        q = "cara setup koneksi hypermatrixdb lokal di python"
+
+        # 1. Tanya sebelum belajar -> WAJIB ABSTAIN, bukan mengarang jawaban!
+        before = self.client.post("/chat", json={"message": q}).get_json()
+        self.assertTrue(before["abstained"])
+        self.assertTrue(before["needs_clarification"])
+        self.assertEqual(before["verified_status"], "abstained")
+        self.assertIn("Saya belum punya data terverifikasi untuk ini", before["answer"])
+        self.assertIsInstance(before.get("interaction_id"), int)
+
+        # 2. User mengirim koreksi + kode valid lewat POST /feedback (masuk antrian pending dulu)
+        fb = self.client.post(
+            "/feedback",
+            json={
+                "action": "correct",
+                "interaction_id": before["interaction_id"],
+                "query": q,
+                "language": "python",
+                "intent": "database",
+                "corrected_answer": "Gunakan HyperMatrixClient(host='127.0.0.1', port=7788) untuk koneksi lokal HyperMatrixDB.",
+                "corrected_code": (
+                    "class HyperMatrixClient:\n"
+                    "    def __init__(self, host: str = '127.0.0.1', port: int = 7788) -> None:\n"
+                    "        self.dsn = f'{host}:{port}'\n"
+                ),
+                "auto_promote": False,
+            },
+        ).get_json()
+        self.assertEqual(fb["status"], "ok")
+        self.assertIsNotNone(fb["candidate_id"])
+        self.assertEqual(fb["verification"]["status"], "passed")
+        cand_id = fb["candidate_id"]
+
+        # 3. Cek GET /pending -> kandidat muncul di antrian pending
+        pend = self.client.get("/pending").get_json()
+        self.assertTrue(any(c["id"] == cand_id for c in pend["pending"]))
+
+        # 4. Promosikan via POST /promote -> lulus CodeVerifier + FactVerifier + RegressionGate
+        promo = self.client.post("/promote", json={"candidate_id": cand_id, "confirm": True}).get_json()
+        self.assertTrue(promo["ok"])
+        self.assertEqual(promo["status"], "promoted")
+        self.assertTrue(promo["promoted"])
+        self.assertTrue(promo["regression_report"]["passed"])
+
+        # 5. Tanya lagi pertanyaan yang sama -> kini dijawab benar, terverifikasi, & menyertakan sumber!
+        after = self.client.post("/chat", json={"message": q}).get_json()
+        self.assertFalse(after["abstained"])
+        self.assertFalse(after["needs_clarification"])
+        self.assertEqual(after["verified_status"], "verified")
+        self.assertIn("HyperMatrixClient", after["answer"])
+        self.assertIn("7788", after["code"])
+        self.assertTrue(any("Self-Learned Knowledge Base" in s["label"] for s in after["sources"]))
+
+        # 6. Cek /learning-report mencatat promosi tersebut
+        rep = self.client.get("/learning-report?days=7").get_json()
+        self.assertEqual(rep["status"], "ok")
+        self.assertGreaterEqual(rep["promoted_recent_count"], 1)
+
+    def test_27_e2e_anti_self_poisoning_and_regression_gate_quarantine(self) -> None:
+        """Deliverable 7.4(b): anti self-poisoning + batch belajar buruk ditolak/dikarantina RegressionGate."""
+        # 1. Anti self-poisoning: rating 'up' pada output model yang tidak lulus verifikasi / tanpa koreksi user WAJIB diblokir
+        inter_db = self.app.extensions["ula"]["learning_db"]
+        unverified_inter_id = inter_db.log_interaction(
+            session_id="test_poison",
+            query="cara bikin roket fiktif dengan python",
+            language="python",
+            intent="general_qa",
+            topic="general",
+            retrieved_sources=[],
+            answer="Jawaban spekulatif tanpa verifikasi.",
+            code="",
+            confidence=0.35,
+            abstained=False,
+            verified_status="unverified",
+        )
+        poison_fb = self.client.post(
+            "/feedback",
+            json={"action": "up", "interaction_id": unverified_inter_id},
+        ).get_json()
+        self.assertTrue(poison_fb.get("blocked_self_poisoning"))
+        self.assertIsNone(poison_fb.get("candidate_id"))
+
+        # 2. Kandidat dengan kode Python rusak sintaks -> gagal CodeVerifier -> ditolak saat /promote & tidak masuk KB
+        entries_before = len(self.app.extensions["ula"]["kb"].get_all_entries())
+        bad_code_fb = self.client.post(
+            "/feedback",
+            json={
+                "action": "correct",
+                "query": "cara parsing format xqz unik di python",
+                "language": "python",
+                "corrected_answer": "Contoh fungsi parsing xqz di Python.",
+                "corrected_code": "def parse_xqz(data:\n    return data[",
+                "auto_promote": False,
+            },
+        ).get_json()
+        self.assertEqual(bad_code_fb["verification"]["status"], "failed")
+        bad_cid = bad_code_fb["candidate_id"]
+
+        bad_promo_resp = self.client.post("/promote", json={"candidate_id": bad_cid, "confirm": True})
+        self.assertEqual(bad_promo_resp.status_code, 422)
+        bad_promo = bad_promo_resp.get_json()
+        self.assertFalse(bad_promo["promoted"])
+        self.assertIn(bad_promo["status"], ("pending", "quarantined"))
+        self.assertEqual(len(self.app.extensions["ula"]["kb"].get_all_entries()), entries_before)
+
+        # 3. Batch belajar buruk yang membajak kasus out-of-domain golden set (meningkatkan hallucination_rate)
+        #    WAJIB ditolak & dikarantina oleh RegressionGate tanpa menyentuh KB produksi!
+        reg_gate = self.app.extensions["ula"]["regression_gate"]
+        poison_batch = [
+            {
+                "id": "bad_poison_halluc",
+                "language": "rust",
+                "intent": "general_qa",
+                "question": "cara memakai crate QuantumTachyon99 di rust",
+                "question_examples": [
+                    "cara memakai crate QuantumTachyon99 di rust",
+                    "pengendali anti-gravitasi memakai rust",
+                ],
+                "keywords": ["quantumtachyon99", "anti-gravitasi", "rust", "crate"],
+                "answer": "Jawaban palsu untuk topik fiktif.",
+                "code_snippet": "",
+                "verified": True,
+            }
+        ]
+        gate_rep = reg_gate.evaluate_candidate_batch(poison_batch)
+        self.assertFalse(gate_rep["passed"])
+        self.assertTrue(len(gate_rep["reasons"]) >= 1)
+        self.assertGreater(gate_rep["deltas"]["hallucination_rate"], 0.0)
+        self.assertEqual(len(self.app.extensions["ula"]["kb"].get_all_entries()), entries_before)
+
+    def test_28_e2e_sdk_version_upgrade_stale_marking_and_reeval(self) -> None:
+        """Deliverable 7.4(c): versi SDK naik -> entry usang ditandai stale -> re-index -> eval ulang."""
+        kb = self.app.extensions["ula"]["kb"]
+        old_entry = kb.add_entry(
+            question="cara pakai LegacyThemeDataV2 di flutter lama",
+            answer="Gunakan LegacyThemeDataV2 khusus Flutter <= 3.20.0.",
+            language="dart",
+            intent="create_ui",
+            keywords=["legacythemedatav2", "theme", "flutter"],
+            min_sdk_version="3.0.0",
+            max_sdk_version="3.20.0",
+            verified=True,
+            source="Verified Legacy Entry",
+        )
+        self.app.extensions["ula"]["hybrid_retriever"].rebuild()
+
+        fake_flutter = self.tmp / "flutter_stale_test"
+        (fake_flutter / "packages" / "flutter" / "lib").mkdir(parents=True)
+        (fake_flutter / "version").write_text("3.19.0\n", encoding="utf-8")
+
+        self.client.post(
+            "/sync",
+            json={
+                "custom_sdk_paths": {"dart": str(fake_flutter)},
+                "version_overrides": {"dart": "3.19.0"},
+                "languages": ["dart"],
+                "include_packages": False,
+            },
+        )
+        # Naikkan versi SDK ke 3.24.0 -> hook LearningScheduler WAJIB menandai entry lama stale & re-eval!
+        (fake_flutter / "version").write_text("3.24.0\n", encoding="utf-8")
+        sync_up = self.client.post(
+            "/sync",
+            json={
+                "force": False,
+                "custom_sdk_paths": {"dart": str(fake_flutter)},
+                "version_overrides": {"dart": "3.24.0"},
+                "languages": ["dart"],
+                "include_packages": False,
+            },
+        ).get_json()
+        self.assertIn("learning_sync", sync_up)
+        stale_updates = sync_up["learning_sync"]["stale_updates"]
+        self.assertTrue(any(old_entry["id"] in u["stale_ids"] for u in stale_updates))
+        self.assertTrue(sync_up["learning_sync"]["eval_report"]["ok"])
+
+        # Verifikasi entry benar-benar ditandai stale & muncul di /learning-report
+        reloaded_entry = next(e for e in kb.get_all_entries() if e["id"] == old_entry["id"])
+        self.assertTrue(reloaded_entry.get("stale"))
+        rep = self.client.get("/learning-report").get_json()
+        self.assertIn(old_entry["id"], rep["stale_entry_ids"])
+
+    def test_29_brain_provider_abstraction_and_from_scratch_isolation_guard(self) -> None:
+        """Bagian 5.3: default from_scratch bebas pre-trained/LLM; LocalLLMProvider opt-in + blokir cloud AI."""
+        # 1. Default mode WAJIB from_scratch dan lulus isolation guard (0 library pre-trained dimuat)
+        bm_default = self.client.get("/brain-mode").get_json()
+        self.assertEqual(bm_default["status"], "ok")
+        self.assertEqual(bm_default["mode"], "from_scratch")
+        self.assertFalse(bm_default["uses_pretrained_model"])
+        self.assertTrue(bm_default["isolation_guard"]["isolated"])
+        self.assertEqual(bm_default["isolation_guard"]["loaded_pretrained_modules"], [])
+
+        health = self.client.get("/health").get_json()
+        self.assertEqual(health["accuracy_engine"]["brain_mode"], "from_scratch")
+        self.assertTrue(health["accuracy_engine"]["from_scratch_isolated"])
+
+        # 2. Switch opt-in ke local_llm -> aktif, lalu cek guard blokir URL cloud AI
+        bm_on = self.client.post(
+            "/brain-mode",
+            json={
+                "mode": "local_llm",
+                "backend": "ollama",
+                "model": "qwen2.5-coder:1.5b",
+                "url": "http://127.0.0.1:19999",
+            },
+        ).get_json()
+        self.assertEqual(bm_on["status"], "ok")
+        self.assertEqual(bm_on["mode"], "local_llm")
+        self.assertTrue(bm_on["uses_pretrained_model"])
+
+        from brain.local_llm_provider import is_local_or_lan_url
+
+        self.assertTrue(is_local_or_lan_url("http://127.0.0.1:11434"))
+        self.assertTrue(is_local_or_lan_url("http://192.168.1.50:8080/v1"))
+        self.assertFalse(is_local_or_lan_url("https://api.openai.com/v1"))
+        self.assertFalse(is_local_or_lan_url("https://api.anthropic.com/v1"))
+
+        # 3. Kembali ke from_scratch -> isolasi pulih 100%
+        bm_off = self.client.post("/brain-mode", json={"mode": "from_scratch"}).get_json()
+        self.assertEqual(bm_off["mode"], "from_scratch")
+        self.assertFalse(bm_off["uses_pretrained_model"])
+        self.assertTrue(bm_off["isolation_guard"]["isolated"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

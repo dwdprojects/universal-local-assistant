@@ -8,6 +8,8 @@ Dokumen ini menjelaskan cara kerja tiga tahap upgrade bergaya Antigravity yang b
 - `web_tech_detector.py` — Detektor Tech Stack bergaya Wappalyzer 100% lokal dari HTTP headers, nama cookie, DOM/atribut framework, aset `<script>`/`<link>`, `window.*` globals, API/XHR, dan Security Headers.
 - `coding_agent.py` (**Tahap 2**) — Autonomous Coding Agent multi-langkah (`scan_workspace` → `search_workspace` → `run_cli` via whitelist `task_executor.py` → `diagnose_errors` & baca slice baris error → `html_artifacts/`).
 - `structure_scaffolder.py` — Scaffolder lokal berbasis prompt alami: bikin folder baru, bikin struktur folder & file dari tree ASCII / file `@*.md`, serta preset Flutter BLoC/Cubit Clean Architecture.
+- `local_utilities.py` — Utilitas deterministik instan (< 1 ms): kalkulator matematika AST aman (`5 + 6 = 11`), persentase, konversi unit (MB/GB/detik/menit), dan waktu lokal.
+- `domain_prompts.py` — Builder system prompt khusus domain (`flutter_mobile`, `kotlin_android`, `web_ui`, `backend_api`) agar model lokal (1.5B–32B) menghasilkan kode Mobile/Web/Backend lebih bersih & sesuai best practice.
 - `remote_llm_client.py` (**Tahap 3**) — Klien `/v1/chat/completions` untuk server AI lokal/LAN berkecepatan tinggi (**LM Studio** `1234`, **llama.cpp / vLLM** `8080`, **Ollama PC GPU di LAN** `11434/v1`, atau endpoint kustom) + auto-probe port lokal (`GET /providers/local`).
 - `server.py` — Router terpadu `/chat` + endpoint langsung `/browser/audit`, `/browser/recordings`, `/agent/run`, dan `/providers/local`.
 

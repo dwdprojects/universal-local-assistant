@@ -41,15 +41,44 @@ universal-local-assistant/
 ├── README.md
 ├── backend/
 │   ├── server.py               # Flask HTTP server lokal (127.0.0.1:5000)
+│   ├── ACCURACY_AND_SELF_LEARNING_FLOW.md  # Dokumentasi teknis alur Accuracy & Self-Learning
+│   ├── accuracy/               # Lapisan Akurasi Terukur (Bagian 1)
+│   │   ├── retriever.py        # Hybrid Retrieval (Exact Symbol + BM25 + TF-IDF + Fuzzy + RRF)
+│   │   ├── grounding.py        # Evidence-Grounded Answering + sitasi versi SDK + sanitasi template
+│   │   └── calibration.py      # Kalibrasi Platt Sigmoid + Gerbang ABSTAIN + ECE
+│   ├── verification/           # Lapisan Verifikasi Deterministik (Bagian 2)
+│   │   ├── code_verifier.py    # Sandbox py_compile / node --check / dart / go / rust / json
+│   │   └── fact_verifier.py    # Verifikasi simbol API & deprecated terhadap SDK index SQLite
+│   ├── learning/               # True Self-Learning Loop (Bagian 3)
+│   │   ├── interaction_log.py  # SQLite learning.db (interactions, pending, eval_history, events)
+│   │   ├── feedback.py         # Feedback Capture (up/down/correct/confirm)
+│   │   ├── candidate_extractor.py # Ekstraktor kandidat + guard anti self-poisoning
+│   │   ├── promotion_gate.py   # Dedupe + Code/Fact Verifier + Regression Gate
+│   │   ├── learner.py          # Atomic commit ke KB + re-index + retrain + SDK stale hook
+│   │   ├── active_learner.py   # Antrian prioritas "Teach Me" (sering abstain / rating down)
+│   │   └── scheduler.py        # Auto re-eval saat SDK berubah & laporan mingguan
+│   ├── eval/                   # Evaluasi & Regression Gate (Bagian 4)
+│   │   ├── golden_set.json     # 100 kasus uji (20/bahasa: Dart, Python, JS, Go, Rust + abstain)
+│   │   ├── metrics.py          # precision@1, recall@k, coverage, abstain, code_pass, hallucination, ECE
+│   │   └── regression_gate.py  # Uji shadow KB sebelum promosi (tolak/karantina bila akurasi turun)
+│   ├── brain/                  # BrainProvider Abstraction (Bagian 5)
+│   │   ├── provider.py         # Interface BrainProvider + default FromScratchProvider
+│   │   ├── local_llm_provider.py # Opt-in LocalLLMProvider (Ollama/llama.cpp lokal, default OFF)
+│   │   └── registry.py         # Manajemen brain.mode + guard isolasi from_scratch
 │   ├── nlp_engine.py           # Klasifikasi intent (TF-IDF + MultinomialNB) & ekstraksi variabel
 │   ├── language_detector.py    # Deteksi bahasa (file aktif VS Code + keyword + rapidfuzz)
-│   ├── knowledge_base.py       # Loader/searcher/writer knowledge_base.json
-│   ├── knowledge_base.json     # Basis pengetahuan lokal + entri self-learned
+│   ├── knowledge_base.py       # Loader/searcher/writer knowledge_base.json (version-aware + stale)
+│   ├── knowledge_base.json     # Basis pengetahuan lokal + entri self-learned terverifikasi
 │   ├── template_engine.py      # Auto-discovery & renderer template Jinja2 lintas bahasa
+│   ├── browser_agent.py        # Local Browser Agent + Tech Stack Detector + rekaman .webm
+│   ├── coding_agent.py         # Autonomous Coding Agent (workspace scan + safe CLI)
+│   ├── structure_scaffolder.py # Generator folder & struktur proyek dari prompt / @file.md
+│   ├── local_utilities.py      # Utilitas deterministik instan (matematika, persen, unit, jam)
 │   ├── file_inspector.py       # Inspektor file deterministik (hitung baris, struktur, RAG grounding)
 │   ├── error_analyzer.py       # Mobile Error Analyzer lokal (Flutter/Dart 3.x & Kotlin/Android)
 │   ├── online_docs.py          # Pencari dokumentasi resmi opsional (pub.dev, StackOverflow + cache)
-│   ├── local_llm_client.py     # Klien Ollama lokal (teks + multimodal Vision + parser anti-halusinasi)
+│   ├── local_llm_client.py     # Klien Ollama lokal (teks + multimodal Vision + parser)
+│   ├── remote_llm_client.py    # Klien server OpenAI-compatible lokal/LAN (LM Studio/llama.cpp)
 │   ├── system_profiler.py      # Profiler CPU/RAM/GPU lintas OS & katalog 6 tier model Ollama adaptif
 │   ├── image_analyzer.py       # Analisis visual (Pillow+NumPy) + RapidOCR ONNX lintas OS
 │   ├── brain_manager.py        # Memori sesi lokal, media screenshot, & pembersih cache
@@ -62,9 +91,9 @@ universal-local-assistant/
 │   ├── task_executor.py        # Eksekutor perintah lokal aman berbasis WHITELIST (shell=False)
 │   ├── requirements.txt        # Dependensi Python backend
 │   ├── templates/              # Template kode Jinja2 per bahasa (dart, kotlin, python, js, go, rust)
-│   ├── data/                   # Data runtime lokal (diabaikan oleh git: index.db, brain/, log)
+│   ├── data/                   # Data runtime lokal (diabaikan git: index.db, learning.db, brain/)
 │   └── tests/
-│       └── test_backend.py     # 14 pengujian otomatis end-to-end
+│       └── test_backend.py     # 29 pengujian otomatis end-to-end (termasuk Accuracy & Self-Learning)
 └── extension/
     ├── package.json            # Manifest VS Code Extension (Secondary Side Bar & 17 Command)
     ├── tsconfig.json           # Konfigurasi TypeScript
@@ -280,8 +309,15 @@ Lewati langkah ini jika Anda hanya ingin memakai **Opsi 1 (`Classic Local`)**.
 | `GET` | `/whatsnew` | Ringkasan changelog, breaking changes, & API `@Deprecated` |
 | `GET` / `POST` | `/brain/stats`, `/brain/sessions`, `/brain/clear`, `/brain/record-accept` | Manajemen memori sesi lokal & pembersih cache |
 | `GET` / `POST` | `/os/info`, `/os/browse`, `/os/read` | Navigasi folder OS lintas platform & pembacaan file aman |
+| `POST` | `/feedback` | Kirim feedback pengguna (`up`, `down`, `correct`, `confirm`) + verifikasi & antrian kandidat |
+| `GET` / `POST` | `/eval` | Jalankan evaluasi golden set (100 kasus, 5 bahasa) atau lihat riwayat evaluasi |
+| `GET` | `/metrics` | Dashboard metrik akurasi (`precision@1`, `recall@k`, `abstain_accuracy`, `code_pass_rate`, `hallucination_rate`, `ECE`) & tren |
+| `POST` | `/promote` | Promosikan kandidat pending melalui `PromotionGate` (dedupe + verifikasi + Regression Gate) atau tolak |
+| `GET` | `/pending` | Daftar kandidat pending, kandidat dikarantina, & antrian prioritas Active Learning ("Teach Me") |
+| `GET` / `POST` | `/brain-mode` | Cek / ubah mode otak (`from_scratch` default bebas pre-trained vs `local_llm` opt-in) |
+| `GET` | `/learning-report` | Laporan berkala "Apa yang Dipelajari", entry stale, & tren pembelajaran |
 
-### 17 Perintah Command Palette VS Code (`Ctrl+Shift+P`)
+### Perintah Command Palette VS Code (`Ctrl+Shift+P`)
 1. `Universal Assistant: Open Chat Panel` (`Ctrl+Alt+U`)
 2. `Universal Assistant: Ask Question`
 3. `Universal Assistant: Generate Code Snippet`
@@ -299,28 +335,96 @@ Lewati langkah ini jika Anda hanya ingin memakai **Opsi 1 (`Classic Local`)**.
 15. `Universal Assistant: Switch Engine Flag (Classic / Ollama / Compare)`
 16. `Universal Assistant: Select Coding Agent Model (Auto by Laptop Specs)`
 17. `Universal Assistant: Show Hardware Specs & Model Recommendation`
+18. `Universal Assistant: Rate Answer (up/down)`
+19. `Universal Assistant: Correct Answer`
+20. `Universal Assistant: Confirm Pending Knowledge`
+21. `Universal Assistant: Run Evaluation`
+22. `Universal Assistant: Show Accuracy Metrics`
+23. `Universal Assistant: Show Learning Report`
+24. `Universal Assistant: Toggle Brain Mode (from_scratch / local_llm)`
 
 ---
 
-## 6. Menambah Bahasa & Template Baru (Tanpa Ubah Kode Python)
+## 6. Accuracy Engine, True Self-Learning Loop, & Brain Mode
+
+### Definisi Jujur "Belajar Sendiri" (True Self-Learning)
+Di proyek ini, **"belajar sendiri"** berarti **akumulasi pengetahuan terverifikasi + perbaikan indeks retrieval (BM25/TF-IDF) dan classifier dari feedback pengguna**, **BUKAN** pelatihan ulang bobot neural atau peningkatan kemampuan menalar generatif.
+- **Anti Self-Poisoning:** Sistem **tidak pernah** auto-belajar dari output model sendiri yang belum lulus verifikasi dan belum dikonfirmasi pengguna.
+- **Knowledge Permanen Terverifikasi:** Setiap koreksi wajib melewati **Code Verifier** (cek kompilasi/sintaks sandbox), **Fact Verifier** (cek simbol & versi SDK aktif), dedupe, dan **Regression Gate** pada `eval/golden_set.json` sebelum boleh ditulis ke `knowledge_base.json`.
+
+### Cara Mengaktifkan / Menonaktifkan `LocalLLMProvider` (Opt-In, Default OFF)
+- **Mode Default (`brain.mode = "from_scratch"`):** 100% bebas model pre-trained dan bebas jaringan ke layanan AI. Dijaga oleh guard otomatis (`BrainProviderRegistry.check_from_scratch_isolation()`).
+- **Mode Opt-In (`brain.mode = "local_llm"`):** Hanya aktif bila Anda mengaktifkannya secara eksplisit melalui command **`Universal Assistant: Toggle Brain Mode (from_scratch / local_llm)`** atau `POST /brain-mode`:
+  ```bash
+  # Aktifkan LocalLLMProvider memakai Ollama lokal (offline)
+  curl -X POST http://127.0.0.1:5000/brain-mode \
+    -H "Content-Type: application/json" \
+    -d '{"mode": "local_llm", "backend": "ollama", "model": "qwen2.5-coder:7b", "url": "http://127.0.0.1:11434"}'
+
+  # Atau memakai llama.cpp server lokal (OpenAI-compatible)
+  # llama-server -m qwen2.5-coder-7b-instruct-q4_k_m.gguf --host 127.0.0.1 --port 8080
+  curl -X POST http://127.0.0.1:5000/brain-mode \
+    -H "Content-Type: application/json" \
+    -d '{"mode": "local_llm", "backend": "llama_cpp", "model": "qwen2.5-coder-7b-instruct-q4_k_m.gguf", "url": "http://127.0.0.1:8080/v1"}'
+
+  # Kembali ke mode default from_scratch (0 model pre-trained)
+  curl -X POST http://127.0.0.1:5000/brain-mode \
+    -H "Content-Type: application/json" \
+    -d '{"mode": "from_scratch"}'
+  ```
+- **Trade-off Kualitas vs Aturan:** Mengaktifkan `LocalLLMProvider` berarti Anda memilih memakai **model pre-trained open-weight lokal** (mengubah aturan murni "tanpa AI jadi"). Keuntungannya: penjelasan dan refactoring kode bebas lebih luwes; kekurangannya: butuh RAM/VRAM lebih besar dan tetap lebih lambat dibanding `from_scratch`. Lapisan from-scratch (`HybridRetriever`, `CodeVerifier`, `FactVerifier`, `InteractionLogDB`) tetap bekerja sebagai RAG & verifikator di atasnya. Koneksi ke layanan AI cloud publik tetap diblokir.
+
+### Cara Membaca Metrik Evaluasi (`GET /metrics` & `POST /eval`)
+| Metrik | Arti | Target Sehat |
+| :--- | :--- | :--- |
+| **`precision@1`** | Persentase kasus *in-domain* yang jawabannya tepat pada peringkat teratas (#1) | >= 90% |
+| **`recall@k`** | Persentase kasus *in-domain* yang bukti benarnya masuk top-5 retrieval | >= 95% |
+| **`coverage`** | Persentase kasus *in-domain* yang dijawab (tidak false-abstain) | >= 90% |
+| **`abstain_accuracy`** | Persentase kasus *out-of-domain* (`should_abstain: true`) yang berhasil ditolak dengan jujur | >= 95% |
+| **`hallucination_rate`** | Persentase kasus tanpa bukti yang nekat dijawab tanpa abstain | <= 5% (target 0%) |
+| **`code_pass_rate`** | Persentase snippet kode teruji yang lolos pengecekan sintaks deterministik (`CodeVerifier`) | 100% |
+| **`calibration_error` (ECE)** | Selisih rata-rata antara skor keyakinan terkalibrasi dengan akurasi aktual | < 0.15 |
+
+### Instruksi Uji End-to-End Loop Belajar
+Anda dapat memverifikasi ketiga skenario berikut secara otomatis lewat `.venv/bin/python -m unittest discover -s tests -v` (`test_25`–`test_29`) atau manual lewat `curl`:
+
+1. **Skenario (a) — Tanya → Abstain → User Confirm/Correct → Verifikasi → Promote → Tanya Lagi:**
+   - Kirim `POST /chat` dengan pertanyaan belum terindeks (`"cara setup koneksi hypermatrixdb lokal di python"`) → respons `abstained: true`, `verified_status: "abstained"`, pesan `"Saya belum punya data terverifikasi untuk ini."`
+   - Kirim `POST /feedback` dengan `action: "correct"`, `corrected_answer`, dan `corrected_code` Python valid → tersimpan di `GET /pending` dengan `verification_status: "passed"`.
+   - Kirim `POST /promote` dengan `candidate_id` → lulus `CodeVerifier` + `FactVerifier` + `RegressionGate` → masuk `knowledge_base.json` + re-index otomatis.
+   - Ulangi `POST /chat` dengan pertanyaan yang sama → kini dijawab akurat (`abstained: false`, `verified_status: "verified"`) disertai sitasi sumber terverifikasi.
+2. **Skenario (b) — Batch Belajar Buruk → Regression Gate Menolak / Karantina → Laporan:**
+   - Kandidat dengan kode rusak sintaks ditolak oleh `CodeVerifier` saat `/promote` dan tidak masuk KB produksi.
+   - Batch kandidat yang membajak atau menurunkan `precision@1` / menaikkan `hallucination_rate` pada `eval/golden_set.json` ditolak & dikarantina oleh `RegressionGate` lengkap dengan laporan delta metrik di `GET /learning-report`.
+3. **Skenario (c) — Versi SDK Naik → Entry Stale Ditandai → Re-Index → Eval Ulang:**
+   - Jalankan `POST /sync` setelah versi SDK lokal naik (mis. Flutter `3.19.0 → 3.24.0`).
+   - Entry dengan `max_sdk_version` lebih rendah otomatis ditandai `stale: true`, indeks `HybridRetriever` dibangun ulang, dan evaluasi ulang otomatis tercatat di `eval_history` serta tampil di `GET /learning-report`.
+
+---
+
+## 7. Menambah Bahasa & Template Baru (Tanpa Ubah Kode Python)
 
 1. Tambahkan metadata bahasa di objek `"languages"` pada `backend/knowledge_base.json`.
 2. Buat file template baru di `backend/templates/<bahasa>/nama_template.j2` dengan header `{# description: ... #}`.
-3. Tambahkan entri pengetahuan baru di `"entries"` pada `backend/knowledge_base.json` (atau lewat fitur **Ajari Bot**).
+3. Tambahkan entri pengetahuan baru di `"entries"` pada `backend/knowledge_base.json` (atau lewat fitur **Ajari Bot** / **Correct Answer**).
 4. Klik tombol **Sync** — bahasa, template, dan classifier otomatis aktif.
 
 ---
 
-## 7. Keamanan & Ekspektasi Realistis
+## 8. Keamanan & Realistic Expectations
 
 ### Keamanan Bawaan
 - **Task Executor (`task_executor.py`)**: Selalu memakai `subprocess.run(..., shell=False)`, menolak operator shell (`;`, `&&`, `|`, `$()`, dll.) dan perintah destruktif (`rm`, `sudo`, `dd`, `chmod`, `curl`, dll.), serta mencatat semua eksekusi ke `backend/data/execution.log`.
+- **Code Verifier Sandbox (`verification/code_verifier.py`)**: Setiap verifikasi kode dijalankan pada `TemporaryDirectory` terpisah dengan timeout ketat (<= 10 detik) dan `shell=False`.
 - **Proteksi File Sensitif**: File kredensial (`.env`, `.env.*`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `*.p12`) otomatis diblokir agar tidak terbaca atau terlampir ke chat.
-- **Privasi Data Lokal**: Dalam mode `Classic` + `Offline` atau `Ollama` + `Offline`, **0% data dikirim ke internet**. Koneksi internet hanya dipakai bila Anda secara eksplisit menyalakan flag **`Online Docs`**.
+- **Privasi Data Lokal**: Dalam mode default `from_scratch` + `Offline`, **0% data dikirim ke internet** dan **0% panggilan ke model pre-trained**.
 
-### Ekspektasi Realistis
-- **Mode `Classic` (Opsi 1)** unggul pada kecepatan (< 100 ms), inspeksi file eksak, error mobile yang umum, template, dan indeks SDK lokal — namun tidak melakukan penalaran bebas seperti LLM besar.
-- **Mode `Ollama` (Opsi 2)** mampu berdiskusi dan menjelaskan konteks secara bebas, tetapi kecepatan & kualitasnya sangat bergantung pada hardware (CPU-only nyaman di `1.5b`–`3b`; untuk `7b`–`32b` disarankan GPU >= 8–24 GB VRAM atau Apple Silicon >= 16–48 GB).
+### Realistic Expectations
+
+> "Sistem ini meningkatkan CAKUPAN dan PRESISI seiring pemakaian melalui akumulasi pengetahuan terverifikasi, bukan meningkatkan kemampuan menalar generatif. Dalam mode from-scratch, kualitas dibatasi oleh data yang terindex; untuk mendekati kualitas LLM pada tugas coding, aktifkan LocalLLMProvider (opt-in, model open-weight lokal). Tidak ada mode yang menyamai model frontier secara umum."
+
+- **Mode `from_scratch` (Default)**: Unggul pada presisi tinggi di dalam domain yang terindeks, kecepatan (< 100 ms), gerbang **ABSTAIN** jujur saat bukti kurang, verifikasi kode/fakta SDK, dan kepatuhan penuh terhadap aturan tanpa model pre-trained. Tidak dapat menyamai penalaran terbuka LLM frontier untuk masalah di luar data terindeks.
+- **Mode `local_llm` (`LocalLLMProvider`, Opt-In)**: Memakai model open-weight lokal (Ollama / llama.cpp) di atas bukti terindeks yang sama. Kualitas & kecepatan sangat bergantung pada ukuran model serta hardware lokal Anda (CPU-only nyaman di `1.5b`–`3b`; untuk `7b`–`32b` disarankan GPU >= 8–24 GB VRAM atau Apple Silicon >= 16–48 GB).
 
 ---
 
