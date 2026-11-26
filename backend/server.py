@@ -28,17 +28,32 @@ from flask_cors import CORS
 from jinja2 import TemplateNotFound
 
 from brain_manager import BrainManager
+from browser_agent import (
+    LocalBrowserAgent,
+    detect_recordings_query,
+    extract_browser_task,
+    redact_credentials,
+)
+from coding_agent import AutonomousCodingAgent, detect_agent_task
 from db_manager import IndexDatabase
 from doc_indexer import DocIndexer
 from error_analyzer import MobileErrorAnalyzer
-from file_inspector import answer_file_question, format_rag_context as format_file_rag_context
+from file_creator import detect_create_files_request
+from structure_scaffolder import detect_structure_or_folder_request
+from file_inspector import (
+    analyze_selected_snippets,
+    answer_file_question,
+    format_rag_context as format_file_rag_context,
+    format_snippet_rag_context,
+)
 from image_analyzer import LocalImageAnalyzer
 from knowledge_base import KnowledgeBase
-from local_llm_client import LocalOllamaClient
+from local_llm_client import LocalOllamaClient, is_casual_conversation
 from nlp_engine import NLPEngine
 from online_docs import OnlineDocsFetcher
 from os_navigator import OSNavigator
 from package_scanner import PackageScanner
+from remote_llm_client import OpenAICompatibleLLMClient, probe_local_llm_providers
 from sdk_scanner import SDKScanner
 from system_profiler import SystemProfiler
 from task_executor import TaskExecutor
@@ -90,6 +105,7 @@ def create_app(
     error_analyzer = MobileErrorAnalyzer()
     online_docs = OnlineDocsFetcher(effective_data_dir / "brain" / "web_cache")
     ollama_client = LocalOllamaClient()
+    external_llm_client = OpenAICompatibleLLMClient()
     sys_profiler = SystemProfiler()
     _boot_ram = sys_profiler._get_ram_info()
     _boot_gpu = sys_profiler._get_gpu_info(_boot_ram)
@@ -102,6 +118,8 @@ def create_app(
         log_file=effective_data_dir / "execution.log",
         default_workspace=BASE_DIR.parent,
     )
+    browser_agent = LocalBrowserAgent(effective_data_dir)
+    coding_agent = AutonomousCodingAgent(executor, error_analyzer, effective_data_dir)
 
     # Simpan referensi komponen pada app.extensions agar dapat diakses saat testing
     app.extensions["ula"] = {
@@ -115,6 +133,9 @@ def create_app(
         "error_analyzer": error_analyzer,
         "online_docs": online_docs,
         "ollama_client": ollama_client,
+        "external_llm_client": external_llm_client,
+        "browser_agent": browser_agent,
+        "coding_agent": coding_agent,
         "sys_profiler": sys_profiler,
         "sdk_scanner": sdk_scanner,
         "doc_indexer": doc_indexer,
@@ -296,11 +317,20 @@ def create_app(
         online_docs_enabled: bool = False,
         ollama_model: str = "qwen2.5-coder:1.5b",
         ollama_url: str | None = None,
+        browser_headless: bool = True,
+        external_llm_url: str = "",
+        external_llm_model: str = "",
+        external_llm_api_key: str = "",
     ) -> dict[str, Any]:
         req_started = time.monotonic()
-        norm_mode = engine_mode if engine_mode in ("classic", "hybrid_llm", "compare") else "classic"
+        norm_mode = (
+            engine_mode
+            if engine_mode in ("classic", "hybrid_llm", "external_llm", "compare")
+            else "classic"
+        )
         sid = brain.sanitize_session_id(session_id)
         session_mem = brain.get_session_memory_summary(sid)
+        safe_message_for_memory = redact_credentials(message)
 
         # 1. Simpan & analisis gambar lokal (jika user upload / paste / drag screenshot)
         saved_images: list[dict[str, Any]] = []
@@ -385,6 +415,9 @@ def create_app(
         def _handle_os_navigation_query() -> dict[str, Any] | None:
             if saved_images:
                 return None
+            # Jika user meminta membuat file baru -> biarkan file_creator menanganinya
+            if re.search(r"\b(?:buat(?:kan)?|bikin(?:kan)?|create|tambah(?:kan)?)\s+(?:(?:sebuah|beberapa|\d+)\s+)?file(?:\s+baru)?\b", msg_l):
+                return None
             os_info = os_nav.get_os_info()
             ws_path = context.get("workspacePath") or context.get("workspace_path")
             cur_dir = session_mem.get("current_dir") or ws_path or os_info["home_dir"]
@@ -449,28 +482,68 @@ def create_app(
             nav_patterns = [
                 r"\b(?:arahkan|pindah|masuk|buka|cek|lihat isi|lihat|tampilkan|explore|scan|baca proyek|baca project|baca folder|cd|ls)\s+(?:ke\s+)?(?:isi\s+)?(?:folder|direktori|dir|proyek|project|program|path)?\s*(.+)$",
                 r"\b(?:isi|daftar)\s+(?:folder|direktori)\s+(.+)$",
+                r"\b(?:ada\s+apa(?:\s+saja|\s+aja)?|apa\s+isi(?:nya)?)\s+(?:di\s+)?(?:dalam\s+)?(?:folder|direktori)\s+(.+)$",
             ]
             target_raw = None
+            explicit_abs_path = os_nav.extract_explicit_os_path(message)
             wants_index_proj = bool(re.search(r"\b(baca proyek|baca project|pelajari proyek|index|scan|contoh program)\b", msg_l))
 
-            # Cek juga path absolut langsung di pesan (mis. /home/dwddiki/Documents atau ~/Documents atau C:\Users\...)
-            abs_match = re.search(r"(~[\\/][^\s\"']+|/[a-zA-Z0-9_./ -]+|[a-zA-Z]:\\[^\s\"']+)", message)
-            for pat in nav_patterns:
-                m_nav = re.search(pat, message.strip(), re.IGNORECASE)
-                if m_nav:
-                    cand = m_nav.group(1).strip().rstrip("?.!")
-                    # Bersihkan kata sambung ekor ringan
-                    cand = re.sub(r"\s+(?:dong|ya|sekarang|di os|di linux|di ubuntu|di windows|di mac)$", "", cand, flags=re.IGNORECASE).strip()
-                    if cand:
-                        target_raw = cand
-                        break
-
-            if not target_raw and abs_match and re.search(r"\b(folder|buka|lihat|cek|arahkan|baca|proyek|isi|path|cd|ls)\b", msg_l):
-                target_raw = abs_match.group(1).strip().rstrip("?.!")
+            # PRIORITAS 1: Jika user menulis path OS eksplisit (/home/..., ~/..., C:\...), SELALU baca secara lokal!
+            if explicit_abs_path:
+                target_raw = explicit_abs_path
+            else:
+                for pat in nav_patterns:
+                    m_nav = re.search(pat, message.strip(), re.IGNORECASE)
+                    if m_nav:
+                        cand = m_nav.group(1).strip().rstrip("?.!")
+                        cand = re.sub(
+                            r"\s+(?:dong|ya|sekarang|di os|di linux|di ubuntu|di windows|di mac|di laptop|di komputer)$",
+                            "",
+                            cand,
+                            flags=re.IGNORECASE,
+                        ).strip()
+                        if cand:
+                            target_raw = cand
+                            break
 
             if target_raw:
                 resolved = os_nav.resolve_path(target_raw, current_dir=cur_dir, workspace_path=ws_path)
                 if resolved and resolved.is_dir():
+                    # Jika user menanyakan ukuran total / berapa GB / berapa file di folder tersebut -> hitung rekursif!
+                    wants_size_gb = bool(
+                        re.search(
+                            r"\b(berapa\s+(?:gb|mb|kb|byte|besar|ukuran)|total\s+(?:semua\s+)?(?:file|ukuran|size)|ukuran\s+(?:total|folder)|size)\b",
+                            msg_l,
+                        )
+                    )
+                    if wants_size_gb:
+                        sz_info = os_nav.compute_recursive_size(resolved)
+                        if sz_info.get("ok"):
+                            brain.set_current_dir(sid, str(resolved))
+                            size_headline = (
+                                f"**{sz_info['total_gb']} GB** (`{sz_info['total_mb']} MB`)"
+                                if sz_info["total_gb"] >= 0.1
+                                else f"**{sz_info['total_mb']} MB**"
+                            )
+                            largest_lines = "\n".join(
+                                f"- `{lf['relative_path']}` ({lf['size_mb']} MB)"
+                                for lf in sz_info.get("largest_files", [])
+                            )
+                            trunc_note = " *(dibatasi 80.000 file pertama)*" if sz_info.get("truncated") else ""
+                            ans = (
+                                f"**Total Ukuran Folder (`{resolved}`):**\n"
+                                f"- **Total Ukuran Rekursif**: {size_headline}{trunc_note}\n"
+                                f"- **Total File**: `{sz_info['total_files']:,}` file di dalam `{sz_info['total_dirs']:,}` subfolder\n"
+                                + (f"\n**5 File Terbesar:**\n{largest_lines}" if largest_lines else "")
+                            )
+                            return {
+                                "answer": ans,
+                                "code": "",
+                                "code_language": "plaintext",
+                                "source_label": f"Sumber: OS Disk Calculator ({resolved})",
+                                "current_dir": str(resolved),
+                            }
+
                     dir_info = os_nav.inspect_directory(resolved)
                     brain.set_current_dir(sid, str(resolved), project_info=dir_info.get("current_project"))
                     md = os_nav.format_directory_markdown(dir_info, os_info)
@@ -520,10 +593,64 @@ def create_app(
                         "source_label": f"Sumber: OS File Reader ({resolved})",
                         "current_dir": cur_dir,
                     }
+                # Jika user menulis path OS eksplisit tapi folder/file belum ada -> jawab jujur lokal, JANGAN lempar ke Web Search!
+                if explicit_abs_path:
+                    return {
+                        "answer": os_nav.describe_missing_path(explicit_abs_path),
+                        "code": "",
+                        "code_language": "plaintext",
+                        "source_label": f"Sumber: OS Navigator ({os_info['os_label']})",
+                        "current_dir": cur_dir,
+                    }
+
+            # D. Pertanyaan spesifikasi komputer / laptop lokal ("spek laptop saya", "RAM berapa", "penyimpanan tersisa")
+            if re.search(
+                r"\b(spek\s+(?:laptop|komputer|pc)|spesifikasi\s+(?:laptop|komputer|pc)|ram\s+(?:saya|laptop|komputer)\s+berapa|"
+                r"cpu\s+(?:saya|laptop)|gpu\s+(?:saya|laptop)|penyimpanan\s+(?:tersisa|laptop)|disk\s+(?:tersisa|usage))\b",
+                msg_l,
+            ):
+                import shutil as _shutil
+
+                rep = sys_profiler.get_full_report(ollama_url=ollama_url)
+                du = _shutil.disk_usage(os_nav.home_dir)
+                free_gb = round(du.free / (1024 ** 3), 1)
+                total_disk_gb = round(du.total / (1024 ** 3), 1)
+                rec = rep["recommendation"]
+                ans = (
+                    f"**Spesifikasi Komputer Lokal Anda ({os_info['os_label']}):**\n"
+                    f"- **CPU**: `{rep['cpu']['model']}` ({rep['cpu']['logical_cores']} threads)\n"
+                    f"- **RAM**: `{rep['ram']['total_gb']} GB` total (`{rep['ram']['available_gb']} GB` tersedia)\n"
+                    f"- **GPU**: `{rep['gpu']['name']}` ({rep['gpu']['accelerator']})\n"
+                    f"- **Penyimpanan (`{os_nav.home_dir}`)**: `{free_gb} GB` bebas dari `{total_disk_gb} GB`\n"
+                    f"- **Tier & Rekomendasi Ollama**: `{rec['tier']}` → **`{rec['recommended_model']}`**"
+                )
+                return {
+                    "answer": ans,
+                    "code": "",
+                    "code_language": "plaintext",
+                    "source_label": f"Sumber: Local System Profiler ({os_info['os_label']})",
+                    "current_dir": cur_dir,
+                    "intent": "system_info",
+                }
 
             return None
 
-        os_nav_hit = _handle_os_navigation_query()
+        browser_task_pre = extract_browser_task(message)
+        recordings_query_pre = detect_recordings_query(message)
+        agent_task_pre = detect_agent_task(message)
+        is_create_local_pre = bool(
+            re.search(
+                r"\b(?:buat(?:kan)?|bikin(?:kan)?|create|bangun|scaffold|mkdir)\s+"
+                r"(?:(?:sebuah|beberapa|\d+)\s+)?(?:file|folder|direktori|dir|struktur|"
+                r"[a-z0-9_/-]+\.[a-z0-9]{1,6})\b",
+                msg_l,
+            )
+        )
+        os_nav_hit = (
+            None
+            if (browser_task_pre or recordings_query_pre or agent_task_pre or is_create_local_pre)
+            else _handle_os_navigation_query()
+        )
         if os_nav_hit is not None:
             updated_sess = brain.record_turn(
                 session_id=sid,
@@ -537,6 +664,7 @@ def create_app(
                 code_snippet=os_nav_hit["code"],
             )
             c_stats = brain.get_cache_stats(threshold_mb=cache_threshold_mb)
+            total_latency_ms = int((time.monotonic() - req_started) * 1000)
             return {
                 "status": "ok",
                 "needs_clarification": False,
@@ -546,6 +674,17 @@ def create_app(
                 "code_language": os_nav_hit["code_language"],
                 "proposed_change": None,
                 "image_analyses": [],
+                "web_references": [],
+                "flags": {
+                    "engine_mode": norm_mode,
+                    "engine_used": "classic_local",
+                    "online_docs_enabled": bool(online_docs_enabled),
+                    "online_docs_used": False,
+                    "error_analyzer_hit": False,
+                    "ollama_model": ollama_model,
+                    "classic_latency_ms": total_latency_ms,
+                    "latency_ms": total_latency_ms,
+                },
                 "sources": [{"type": "os_navigator", "label": os_nav_hit["source_label"], "sdk_version": None, "score": 1.0}],
                 "deprecated_warnings": [],
                 "version_info": {"installed_sdk_version": None, "compatible": True},
@@ -561,10 +700,10 @@ def create_app(
                 },
                 "analysis": {
                     "language": os_nav_hit["code_language"],
-                    "language_confidence": 0.95,
+                    "language_confidence": 0.98,
                     "language_source": "os_navigator",
-                    "intent": "os_navigation",
-                    "intent_confidence": 0.95,
+                    "intent": os_nav_hit.get("intent", "os_navigation"),
+                    "intent_confidence": 0.98,
                     "topic": "file_io",
                     "best_score": 1.0,
                 },
@@ -591,11 +730,20 @@ def create_app(
                     pass
 
         primary_attached = attached_files[0] if attached_files else None
+        selected_snippets = [
+            s for s in (context.get("selectedSnippets") or [])
+            if isinstance(s, dict) and str(s.get("content") or "").strip()
+        ]
         effective_context = dict(context)
         if primary_attached:
             effective_context["fileName"] = primary_attached.get("fileName") or effective_context.get("fileName")
             effective_context["filePath"] = primary_attached.get("filePath") or effective_context.get("filePath")
             effective_context["languageId"] = primary_attached.get("languageId") or effective_context.get("languageId")
+        elif selected_snippets:
+            first_sn = selected_snippets[0]
+            effective_context["fileName"] = first_sn.get("fileName") or effective_context.get("fileName")
+            effective_context["filePath"] = first_sn.get("filePath") or effective_context.get("filePath")
+            effective_context["languageId"] = first_sn.get("languageId") or effective_context.get("languageId")
 
         # Gabungkan teks OCR lokal (jika ada) ke query analisis NLP
         effective_query = message
@@ -617,11 +765,24 @@ def create_app(
             resp_dict: dict[str, Any],
             error_hit: dict[str, Any] | None = None,
         ) -> dict[str, Any]:
-            # 1. Jika flag `online_docs_enabled=True`, perkaya jawaban dengan dokumentasi online resmi + cache lokal
+            # 1. Jika flag `online_docs_enabled=True`, jalankan Web Search + Live Page Scraping + cache 24 jam
             online_used = False
             online_md = ""
-            is_pure_image_read = resp_dict.get("analysis", {}).get("intent") == "image_analysis"
-            if online_docs_enabled and not is_pure_image_read and (effective_query or message).strip():
+            web_rag_text = ""
+            web_refs: list[dict[str, Any]] = []
+            resp_intent_early = resp_dict.get("analysis", {}).get("intent") or ""
+            wants_explicit_web = bool(re.search(r"\b(cari di web|browsing|dokumentasi online|web search|google)\b", msg_l))
+            skip_web_search = (
+                resp_intent_early in (
+                    "image_analysis", "inspect_file", "casual_chat", "os_navigation",
+                    "system_info", "create_files", "create_structure",
+                    "browser_audit", "browser_recordings", "coding_agent",
+                )
+                or (resp_intent_early == "explain_selection" and not wants_explicit_web)
+                or is_casual_conversation(message)
+                or bool(os_nav.extract_explicit_os_path(message))
+            )
+            if online_docs_enabled and not skip_web_search and (effective_query or message).strip():
                 search_q = (error_hit or {}).get("search_query") or effective_query or message
                 target_lang = resp_dict.get("analysis", {}).get("language") or analysis.language
                 stored_v = version_tracker.get_stored_versions().get(target_lang)
@@ -631,29 +792,54 @@ def create_app(
                     sdk_version=stored_v["version"] if stored_v else None,
                 )
                 online_md = online_docs.format_results_markdown(od_res)
-                if online_md:
+                web_rag_text = online_docs.format_rag_context(
+                    od_res,
+                    max_chars=2400 if int(hw_inference_profile.get("num_ctx", 2048)) >= 4096 else 1300,
+                )
+                for r_item in (od_res.get("results") or [])[:5]:
+                    web_refs.append(
+                        {
+                            "source": r_item.get("source", "Web"),
+                            "domain": r_item.get("domain", ""),
+                            "title": r_item.get("title", ""),
+                            "url": r_item.get("url", ""),
+                            "snippet": r_item.get("snippet", ""),
+                            "scraped": bool(r_item.get("scraped")),
+                        }
+                    )
+                if not web_refs:
+                    for ref in (od_res.get("official_links") or [])[:2]:
+                        web_refs.append(
+                            {
+                                "source": "Official Docs",
+                                "domain": online_docs._domain_of(ref.get("url", "")),
+                                "title": ref.get("title", ""),
+                                "url": ref.get("url", ""),
+                                "snippet": "Dokumentasi resmi terkait topik yang ditanyakan.",
+                                "scraped": False,
+                            }
+                        )
+                if online_md or web_refs:
                     online_used = True
                     if resp_dict.get("needs_clarification") and (od_res.get("results") or od_res.get("official_links")):
                         resp_dict["status"] = "ok"
                         resp_dict["needs_clarification"] = False
-                        resp_dict["answer"] = (
-                            "Belum ada entri persis di Knowledge Base lokal, berikut hasil pencarian "
-                            f"dokumentasi online resmi:\n\n{online_md}"
-                        )
-                    else:
+                        resp_dict["answer"] = online_md
+                    elif online_md:
                         resp_dict["answer"] = f"{resp_dict.get('answer', '')}\n\n{online_md}".strip()
                     resp_dict.setdefault("sources", []).append(
                         {
                             "type": "online_docs",
                             "label": (
-                                "Sumber: Online Docs Search (cache lokal)"
+                                f"Sumber: Web Search & Scraper ({len(web_refs)} referensi, cache lokal)"
                                 if od_res.get("cached")
-                                else "Sumber: Online Docs Search (live)"
+                                else f"Sumber: Web Search & Scraper ({len(web_refs)} referensi, live web)"
                             ),
                             "sdk_version": stored_v["version"] if stored_v else None,
-                            "score": 0.85,
+                            "score": 0.88,
                         }
                     )
+            resp_dict["web_references"] = web_refs
 
             # 2. Tambahkan hasil analisis gambar lokal ke atas jawaban bila ada gambar
             if image_analyses:
@@ -679,50 +865,112 @@ def create_app(
 
             classic_latency_ms = int((time.monotonic() - req_started) * 1000)
 
-            # 3. OPSI 2 / COMPARE MODE: Jalankan Ollama Lokal (HANYA jika flag hybrid_llm atau compare aktif!)
+            # 3. OPSI 2 (Ollama Lokal) / OPSI 3 (Local/LAN OpenAI-Compat) / COMPARE MODE
             engine_used = "classic_local"
             comparison_obj: dict[str, Any] | None = None
 
-            if norm_mode in ("hybrid_llm", "compare"):
+            if norm_mode in ("hybrid_llm", "external_llm", "compare"):
                 rag_parts: list[str] = []
-                stored_versions = version_tracker.get_stored_versions()
-                if stored_versions:
-                    ver_line = ", ".join(
-                        f"{v['tool_name']} {v['version']}" for v in stored_versions.values()
+                resp_intent = resp_dict.get("analysis", {}).get("intent") or ""
+                is_file_inspect = resp_intent == "inspect_file"
+                is_image_read = resp_intent == "image_analysis"
+                is_cpu_tier = int(hw_inference_profile.get("num_ctx", 2048)) < 4096
+
+                # Hindari prompt bloat di CPU: lewati daftar SDK untuk inspeksi file/gambar sederhana
+                if not is_file_inspect and not is_image_read:
+                    stored_versions = version_tracker.get_stored_versions()
+                    if stored_versions:
+                        ver_line = ", ".join(
+                            f"{v['tool_name']} {v['version']}" for v in stored_versions.values()
+                        )
+                        rag_parts.append(f"SDK Lokal Terinstall: {ver_line}")
+
+                has_direct_facts = False
+                if resp_dict.get("_browser_rag"):
+                    rag_parts.append(str(resp_dict.pop("_browser_rag")))
+                    has_direct_facts = True
+                if resp_dict.get("_agent_rag"):
+                    rag_parts.append(str(resp_dict.pop("_agent_rag")))
+                    has_direct_facts = True
+                if selected_snippets:
+                    rag_parts.append(
+                        format_snippet_rag_context(
+                            selected_snippets,
+                            max_chars=3800 if not is_cpu_tier else 1500,
+                        )
                     )
-                    rag_parts.append(f"SDK Lokal Terinstall: {ver_line}")
+                    has_direct_facts = True
                 if primary_attached and primary_attached.get("content"):
+                    # Jika hanya menanyakan jumlah baris/statistik tanpa minta baris spesifik -> kirim metrik ringkas (~300 char)
+                    wants_line_range = bool(re.search(r"\b(?:baris|line)\s*(?:ke\s*)?\d+", msg_l))
+                    compact_file = is_file_inspect and not wants_line_range
                     rag_parts.append(
                         format_file_rag_context(
                             content=str(primary_attached["content"]),
                             file_name=str(primary_attached.get("fileName") or "file"),
                             file_path=str(primary_attached.get("filePath") or ""),
                             language=str(primary_attached.get("languageId") or ""),
-                            max_chars=4200 if int(hw_inference_profile.get("num_ctx", 2048)) >= 4096 else 2400,
+                            max_chars=4200 if not is_cpu_tier else 1500,
+                            compact_only=compact_file,
                         )
                     )
+                    has_direct_facts = True
                 if image_analyses:
                     for img_an in image_analyses:
                         img_rag = image_analyzer.format_rag_context(img_an)
                         if img_rag:
                             rag_parts.append(img_rag)
+                            has_direct_facts = True
                 if error_hit:
                     rag_parts.append(f"Diagnosa Error Analyzer:\n{error_hit['answer']}")
-                if online_md:
-                    rag_parts.append(f"Ringkasan Dokumentasi Online:\n{online_md[:800]}")
-                elif resp_dict.get("answer") and not resp_dict.get("needs_clarification"):
-                    rag_parts.append(f"Referensi KB/SDK Lokal:\n{resp_dict['answer'][:800]}")
+                    has_direct_facts = True
+                if web_rag_text:
+                    rag_parts.append(web_rag_text)
+                    has_direct_facts = True
+                elif online_md:
+                    rag_parts.append(f"Ringkasan Referensi Web:\n{online_md[:600]}")
+                elif not has_direct_facts and resp_dict.get("answer") and not resp_dict.get("needs_clarification"):
+                    rag_parts.append(f"Referensi KB/SDK Lokal:\n{resp_dict['answer'][:600]}")
 
-                llm_res = ollama_client.generate(
-                    user_message=message or effective_query,
-                    model=ollama_model,
-                    rag_context="\n\n".join(rag_parts),
-                    ollama_url=ollama_url,
-                    history=session_mem.get("recent_messages", []),
-                    num_ctx=int(hw_inference_profile.get("num_ctx", 2048)),
-                    num_predict=int(hw_inference_profile.get("num_predict", 512)),
-                    images_base64=raw_images_b64,
-                )
+                # Untuk pertanyaan inspeksi singkat di CPU, batasi token output agar cepat selesai (< 8 detik)
+                eff_predict = int(hw_inference_profile.get("num_predict", 512))
+                if is_cpu_tier and (is_file_inspect or is_image_read):
+                    eff_predict = min(eff_predict, 220)
+
+                if norm_mode == "external_llm":
+                    eff_url = (external_llm_url or "").strip()
+                    eff_model = (external_llm_model or "").strip()
+                    # Auto-pilih server AI lokal OpenAI-compatible yang aktif bila URL kustom kosong
+                    if not eff_url:
+                        probed = probe_local_llm_providers(ollama_url=ollama_url or "http://127.0.0.1:11434")
+                        active_local = next((p for p in probed if p["running"] and p["id"] != "ollama_local"), None) or next(
+                            (p for p in probed if p["running"]), None
+                        )
+                        if active_local:
+                            eff_url = active_local["base_url"]
+                            if not eff_model and active_local["models"]:
+                                eff_model = active_local["models"][0]
+                    eff_model = eff_model or ollama_model
+                    llm_res = external_llm_client.generate(
+                        user_message=safe_message_for_memory or effective_query,
+                        base_url=eff_url,
+                        model=eff_model,
+                        api_key=external_llm_api_key,
+                        rag_context="\n\n".join(rag_parts),
+                        history=[] if is_file_inspect else session_mem.get("recent_messages", []),
+                        max_tokens=max(eff_predict, 768),
+                    )
+                else:
+                    llm_res = ollama_client.generate(
+                        user_message=safe_message_for_memory or effective_query,
+                        model=ollama_model,
+                        rag_context="\n\n".join(rag_parts),
+                        ollama_url=ollama_url,
+                        history=[] if is_file_inspect else session_mem.get("recent_messages", []),
+                        num_ctx=int(hw_inference_profile.get("num_ctx", 2048)),
+                        num_predict=eff_predict,
+                        images_base64=raw_images_b64,
+                    )
 
                 if norm_mode == "compare":
                     engine_used = "compare_dual"
@@ -752,19 +1000,26 @@ def create_app(
                     resp_dict["needs_clarification"] = False
                     resp_dict["comparison"] = comparison_obj
                 else:
-                    # Mode hybrid_llm: gunakan hasil Ollama bila tersedia; fallback jujur ke Classic bila Ollama mati
+                    # Mode hybrid_llm / external_llm: gunakan hasil LLM bila tersedia; fallback jujur ke Classic bila mati
                     if llm_res.get("ok"):
-                        engine_used = "hybrid_ollama"
+                        engine_used = "external_llm" if norm_mode == "external_llm" else "hybrid_ollama"
+                        used_model_name = llm_res.get("model") or external_llm_model or ollama_model
                         resp_dict["status"] = "ok"
                         resp_dict["needs_clarification"] = False
                         resp_dict["can_learn"] = False
-                        resp_dict["answer"] = llm_res["answer"]
+                        # Untuk browser_audit / coding_agent, pertahankan laporan fakta lokal di atas + analisis AI di bawah!
+                        if resp_intent in ("browser_audit", "coding_agent") and resp_dict.get("answer"):
+                            resp_dict["answer"] = (
+                                f"{resp_dict['answer']}\n\n---\n\n**Analisis & Saran AI ({used_model_name}):**\n{llm_res['answer']}"
+                            )
+                        else:
+                            resp_dict["answer"] = llm_res["answer"]
                         if llm_res.get("code"):
                             resp_dict["code"] = llm_res["code"]
                             if llm_res.get("code_language"):
                                 resp_dict["code_language"] = llm_res["code_language"]
                             resp_dict["proposed_change"] = _build_proposed_change(
-                                message=message,
+                                message=safe_message_for_memory,
                                 code=resp_dict["code"],
                                 code_language=resp_dict["code_language"],
                                 extracted_vars=analysis.extracted_vars,
@@ -772,24 +1027,36 @@ def create_app(
                                 primary_attached=primary_attached,
                             )
                         else:
-                            # Pastikan tidak ada sisa kode Classic / fake file yang ter-stage ke editor
                             resp_dict["code"] = ""
                             resp_dict["proposed_change"] = None
+                        src_tag = (
+                            f"Sumber: Local/LAN OpenAI-Compat ({used_model_name}, {llm_res['latency_ms']} ms)"
+                            if norm_mode == "external_llm"
+                            else f"Sumber: Local Ollama ({used_model_name}, {llm_res['latency_ms']} ms)"
+                        )
                         resp_dict.setdefault("sources", []).insert(
                             0,
                             {
-                                "type": "local_ollama",
-                                "label": f"Sumber: Local Ollama ({ollama_model}, {llm_res['latency_ms']} ms)",
+                                "type": "external_llm" if norm_mode == "external_llm" else "local_ollama",
+                                "label": src_tag,
                                 "sdk_version": None,
                                 "score": 1.0,
                             },
                         )
                     else:
                         engine_used = "classic_fallback"
+                        mode_note_lbl = (
+                            f"Local/LAN Server (`{external_llm_model or ollama_model}`)"
+                            if norm_mode == "external_llm"
+                            else f"Hybrid Ollama (`{ollama_model}`)"
+                        )
                         resp_dict["answer"] = (
                             f"{resp_dict.get('answer', '')}\n\n"
-                            f"**Catatan Mode Hybrid Ollama (`{ollama_model}`):** {llm_res.get('error', '')}"
+                            f"**Catatan Mode {mode_note_lbl}:** {llm_res.get('error', '')}"
                         ).strip()
+            else:
+                resp_dict.pop("_browser_rag", None)
+                resp_dict.pop("_agent_rag", None)
 
             total_latency_ms = int((time.monotonic() - req_started) * 1000)
             resp_dict["flags"] = {
@@ -805,7 +1072,7 @@ def create_app(
 
             updated_sess = brain.record_turn(
                 session_id=sid,
-                user_message=message or f"[{len(saved_images)} gambar]",
+                user_message=safe_message_for_memory or f"[{len(saved_images)} gambar]",
                 assistant_answer=resp_dict.get("answer", ""),
                 language=resp_dict.get("analysis", {}).get("language"),
                 intent=resp_dict.get("analysis", {}).get("intent"),
@@ -826,6 +1093,397 @@ def create_app(
                 "threshold_mb": c_stats["threshold_mb"],
             }
             return resp_dict
+
+        # Jalur percakapan santai / sapaan / cek kemampuan (tidak perlu mencari StackOverflow acak!)
+        if not saved_images and not primary_attached and is_casual_conversation(message):
+            if re.search(r"bahasa\s+indonesia", msg_l):
+                casual_ans = (
+                    "Ya, saya bisa berbahasa Indonesia! Silakan ajukan pertanyaan apa saja — baik seputar "
+                    "coding (Flutter/Dart, Kotlin, Python, HTML/JS, Go, Rust), cek/ubah file (`@nama_file`), "
+                    "baca screenshot (`+` → `Files`), maupun pertanyaan umum dengan mengaktifkan mode **`Ollama`** + **`Web Search`**."
+                )
+            elif re.search(r"(terima\s+kasih|makasih|thanks)", msg_l):
+                casual_ans = "Sama-sama! Kabari saja kalau ada kode, error, atau pertanyaan lain yang ingin dibahas."
+            elif re.search(r"(siapa\s+kamu|kamu\s+siapa|kamu\s+bisa\s+apa)", msg_l):
+                casual_ans = (
+                    "Saya **Universal Local Assistant**, asisten AI lokal Anda di VS Code. "
+                    "Saya bisa membaca & mengubah file proyek (`@`), membaca teks dari screenshot (`RapidOCR`), "
+                    "mendiagnosis error Flutter/Kotlin, menjelajahi folder OS, mencari & men-scrape referensi web (`Web Search`), "
+                    "serta bernalar luas menggunakan Local LLM (`Ollama`)."
+                )
+            else:
+                casual_ans = (
+                    "Halo! Ada yang bisa saya bantu hari ini? Anda bisa menanyakan seputar coding, "
+                    "menautkan file dengan `@`, mengirim screenshot lewat `+` → `Files`, atau mengaktifkan **`Web Search`** untuk riset online."
+                )
+            return _finalize_and_record(
+                {
+                    "status": "ok",
+                    "needs_clarification": False,
+                    "can_learn": False,
+                    "answer": casual_ans,
+                    "code": "",
+                    "code_language": "plaintext",
+                    "proposed_change": None,
+                    "sources": [
+                        {
+                            "type": "local_assistant",
+                            "label": "Sumber: Local Conversational Handler (0 ms)",
+                            "sdk_version": None,
+                            "score": 1.0,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": "general",
+                        "language_confidence": 1.0,
+                        "language_source": "casual_chat",
+                        "intent": "casual_chat",
+                        "intent_confidence": 1.0,
+                        "topic": "greeting",
+                        "extracted_vars": {},
+                        "best_score": 1.0,
+                    },
+                }
+            )
+
+        # Jalur Tahap 1: Browser Agent + Recording (analisis/audit/login URL web atau localhost)
+        if browser_task_pre is not None:
+            eff_headless = (
+                True
+                if browser_task_pre["wants_headless"]
+                else (False if browser_task_pre["wants_visible"] else bool(browser_headless))
+            )
+            b_report = browser_agent.run_audit(
+                url=browser_task_pre["url"],
+                session_id=sid,
+                username=browser_task_pre["username"],
+                password=browser_task_pre["password"],
+                headless=eff_headless,
+            )
+            b_md = browser_agent.format_audit_markdown(b_report)
+            b_rag = browser_agent.format_rag_context(b_report)
+            return _finalize_and_record(
+                {
+                    "status": "ok" if b_report.get("ok") else "error",
+                    "needs_clarification": False,
+                    "can_learn": False,
+                    "answer": b_md,
+                    "code": "",
+                    "code_language": "plaintext",
+                    "proposed_change": None,
+                    "browser_audit": b_report,
+                    "agent_steps": b_report.get("steps", []),
+                    "html_artifact_path": b_report.get("html_artifact_path", ""),
+                    "_browser_rag": b_rag,
+                    "sources": [
+                        {
+                            "type": "browser_agent",
+                            "label": (
+                                f"Sumber: Local Browser Agent ({b_report.get('browser_name', 'Chrome')}, "
+                                f"{b_report.get('load_ms', 0)} ms, rekaman tersimpan)"
+                            ),
+                            "sdk_version": None,
+                            "score": 1.0,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": "html",
+                        "language_confidence": 0.99,
+                        "language_source": "browser_agent",
+                        "intent": "browser_audit",
+                        "intent_confidence": 0.99,
+                        "topic": "web_audit",
+                        "extracted_vars": analysis.extracted_vars,
+                        "best_score": 1.0,
+                    },
+                }
+            )
+
+        # Jalur Daftar Rekaman Browser via Prompt Alami ("lihat rekaman browser")
+        if recordings_query_pre:
+            recs = browser_agent.list_recordings(limit=8)
+            if recs:
+                rec_lines = [
+                    f"- **`{r['run_id']}`** ({r['size_kb']} KB · {len(r['screenshots'])} screenshot) → `{r['video_path'] or r['dir_path']}`"
+                    for r in recs
+                ]
+                rec_ans = (
+                    f"**Arsip Rekaman Browser Agent Lokal ({len(recs)} terbaru):**\n"
+                    + "\n".join(rec_lines)
+                    + "\n\nKlik tombol **Buka Video (.webm)** atau **Folder Rekaman** di atas untuk memutar rekaman terakhir."
+                )
+                latest = recs[0]
+                latest_audit_stub = {
+                    "ok": False,
+                    "video_path": latest.get("video_path", ""),
+                    "recording_dir": latest.get("dir_path", ""),
+                }
+            else:
+                rec_ans = (
+                    "Belum ada rekaman Browser Agent yang tersimpan. "
+                    "Cukup kirim link web di chat (contoh: `coba analisis web ini https://example.com`) untuk mulai merekam otomatis."
+                )
+                latest_audit_stub = None
+            return _finalize_and_record(
+                {
+                    "status": "ok",
+                    "needs_clarification": False,
+                    "can_learn": False,
+                    "answer": rec_ans,
+                    "code": "",
+                    "code_language": "plaintext",
+                    "proposed_change": None,
+                    "browser_audit": latest_audit_stub,
+                    "sources": [
+                        {
+                            "type": "browser_recordings",
+                            "label": f"Sumber: Local Browser Recordings ({len(recs)} sesi)",
+                            "sdk_version": None,
+                            "score": 1.0,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": "general",
+                        "language_confidence": 0.99,
+                        "language_source": "browser_recordings",
+                        "intent": "browser_recordings",
+                        "intent_confidence": 0.99,
+                        "topic": "web_audit",
+                        "extracted_vars": {},
+                        "best_score": 1.0,
+                    },
+                }
+            )
+
+        # Jalur Tahap 2: Autonomous Multi-Step Coding Agent (Workspace Scan + Search + Safe CLI + Diagnostics)
+        agent_task = agent_task_pre
+        if agent_task is not None and not saved_images:
+            ws_dir_candidate = (
+                str(context.get("workspacePath") or context.get("workspace_path") or "").strip()
+                or (str(Path(str(context.get("filePath"))).parent) if context.get("filePath") else "")
+                or session_mem.get("current_dir")
+                or str(executor.default_workspace)
+            )
+            a_report = coding_agent.run(
+                goal=agent_task["goal"],
+                workspace_path=ws_dir_candidate,
+                explicit_cli=agent_task["explicit_cli"],
+                wants_cli=agent_task["wants_cli"],
+                search_term=agent_task["search_term"],
+            )
+            a_md = coding_agent.format_report_markdown(a_report)
+            a_rag = coding_agent.format_rag_context(a_report)
+            a_err_hit = a_report.get("error_diagnosis")
+            return _finalize_and_record(
+                {
+                    "status": "ok" if a_report.get("ok") else "error",
+                    "needs_clarification": False,
+                    "can_learn": False,
+                    "answer": a_md,
+                    "code": (a_err_hit or {}).get("fix_code", ""),
+                    "code_language": (a_err_hit or {}).get("language", "plaintext"),
+                    "proposed_change": None,
+                    "coding_agent_report": a_report,
+                    "agent_steps": a_report.get("agent_steps", []),
+                    "html_artifact_path": a_report.get("html_artifact_path", ""),
+                    "_agent_rag": a_rag,
+                    "sources": [
+                        {
+                            "type": "coding_agent",
+                            "label": (
+                                f"Sumber: Autonomous Local Coding Agent "
+                                f"({len(a_report.get('agent_steps') or [])} langkah, {a_report.get('duration_ms', 0)} ms)"
+                            ),
+                            "sdk_version": None,
+                            "score": 1.0,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": analysis.language if analysis.language != "unknown" else "general",
+                        "language_confidence": 0.99,
+                        "language_source": "coding_agent",
+                        "intent": "coding_agent",
+                        "intent_confidence": 0.99,
+                        "topic": "agent_workflow",
+                        "extracted_vars": analysis.extracted_vars,
+                        "best_score": 1.0,
+                    },
+                },
+                error_hit=a_err_hit,
+            )
+
+        # Jalur Pembuatan Folder Baru & Struktur Folder/File Sesuai `.md` atau Preset Arsitektur
+        if not saved_images:
+            active_fp_str = str(context.get("filePath") or "").strip()
+            ws_dir_str = str(context.get("workspacePath") or context.get("workspace_path") or "").strip()
+            struct_base_dir = (
+                ws_dir_str
+                or (str(Path(active_fp_str).parent) if active_fp_str else "")
+                or session_mem.get("current_dir")
+                or ""
+            )
+            struct_req = detect_structure_or_folder_request(
+                message=message,
+                target_dir=struct_base_dir or None,
+                attached_files=attached_files,
+            )
+            if struct_req is not None:
+                props = struct_req.get("proposals") or []
+                first_sp = props[0] if props else None
+                return _finalize_and_record(
+                    {
+                        "status": "ok",
+                        "needs_clarification": False,
+                        "can_learn": False,
+                        "answer": struct_req["answer"],
+                        "code": struct_req["code"],
+                        "code_language": struct_req["language"],
+                        "created_folders": struct_req["created_folders"],
+                        "proposed_change": (
+                            {
+                                "suggested_file_name": first_sp["file_name"],
+                                "explicit_target_file": first_sp["target_path"] or None,
+                                "action_hint": "create",
+                                "replace_full": True,
+                                "language": first_sp["language"],
+                                "active_file_path": active_fp_str or None,
+                            }
+                            if first_sp
+                            else None
+                        ),
+                        "proposed_changes": props,
+                        "sources": [
+                            {
+                                "type": "structure_scaffolder",
+                                "label": struct_req["source_label"],
+                                "sdk_version": None,
+                                "score": 1.0,
+                            }
+                        ],
+                        "deprecated_warnings": [],
+                        "version_info": {"installed_sdk_version": None, "compatible": True},
+                        "analysis": {
+                            "language": struct_req["language"],
+                            "language_confidence": 0.99,
+                            "language_source": "structure_scaffolder",
+                            "intent": "create_structure",
+                            "intent_confidence": 0.99,
+                            "topic": "scaffolding",
+                            "extracted_vars": analysis.extracted_vars,
+                            "best_score": 1.0,
+                        },
+                    }
+                )
+
+        # Jalur Pembuatan 1 atau Banyak File Baru Lokal ("buat file baru disini index.html dan try.json")
+        if not saved_images:
+            active_fp_str = str(context.get("filePath") or "").strip()
+            ws_dir_str = str(context.get("workspacePath") or context.get("workspace_path") or "").strip()
+            create_base_dir = (
+                str(Path(active_fp_str).parent)
+                if active_fp_str
+                else (ws_dir_str or session_mem.get("current_dir") or "")
+            )
+            created_req = detect_create_files_request(
+                message,
+                target_dir=create_base_dir or None,
+                attached_files=attached_files,
+            )
+            if created_req is not None:
+                first_p = created_req["proposals"][0]
+                return _finalize_and_record(
+                    {
+                        "status": "ok",
+                        "needs_clarification": False,
+                        "can_learn": False,
+                        "answer": created_req["answer"],
+                        "code": created_req["code"],
+                        "code_language": created_req["language"],
+                        "proposed_change": {
+                            "suggested_file_name": first_p["file_name"],
+                            "explicit_target_file": first_p["target_path"] or None,
+                            "action_hint": "create",
+                            "replace_full": True,
+                            "language": first_p["language"],
+                            "active_file_path": active_fp_str or None,
+                        },
+                        "proposed_changes": created_req["proposals"],
+                        "sources": [
+                            {
+                                "type": "file_creator",
+                                "label": f"Sumber: Local Multi-File Creator ({len(created_req['proposals'])} file siap Accept)",
+                                "sdk_version": None,
+                                "score": 1.0,
+                            }
+                        ],
+                        "deprecated_warnings": [],
+                        "version_info": {"installed_sdk_version": None, "compatible": True},
+                        "analysis": {
+                            "language": created_req["language"],
+                            "language_confidence": 0.99,
+                            "language_source": "file_creator",
+                            "intent": "create_files",
+                            "intent_confidence": 0.99,
+                            "topic": "file_creation",
+                            "extracted_vars": analysis.extracted_vars,
+                            "best_score": 1.0,
+                        },
+                    }
+                )
+
+        # Jalur Analisis Potongan Kode Terpilih dari Editor (Ctrl+L -> file.py#L2000-2008)
+        if selected_snippets:
+            sel_text_all = "\n".join(str(s.get("content") or "") for s in selected_snippets)
+            sel_err = error_analyzer.analyze_text(f"{message}\n{sel_text_all}")
+            sel_analysis = analyze_selected_snippets(message, selected_snippets)
+            if sel_analysis is not None:
+                sel_lang = sel_analysis["language"]
+                refs_lbl = ", ".join(sel_analysis["refs"])
+                combined_ans = sel_analysis["answer"]
+                fix_code = ""
+                if sel_err is not None:
+                    combined_ans = f"{sel_analysis['answer']}\n\n---\n\n{sel_err['answer']}"
+                    fix_code = sel_err["fix_code"]
+                return _finalize_and_record(
+                    {
+                        "status": "ok",
+                        "needs_clarification": False,
+                        "can_learn": False,
+                        "answer": combined_ans,
+                        "code": fix_code,
+                        "code_language": sel_lang,
+                        "proposed_change": None,
+                        "sources": [
+                            {
+                                "type": "selected_snippet",
+                                "label": f"Sumber: Potongan Kode Terpilih ({refs_lbl})",
+                                "sdk_version": None,
+                                "score": 1.0,
+                            }
+                        ],
+                        "deprecated_warnings": [],
+                        "version_info": {"installed_sdk_version": None, "compatible": True},
+                        "analysis": {
+                            "language": sel_lang,
+                            "language_confidence": 0.99,
+                            "language_source": "selected_snippet",
+                            "intent": "explain_selection",
+                            "intent_confidence": 0.99,
+                            "topic": "code_explanation",
+                            "extracted_vars": analysis.extracted_vars,
+                            "best_score": 1.0,
+                        },
+                    },
+                    error_hit=sel_err,
+                )
 
         # Jalur Error Analyzer Mobile (Flutter/Dart 3.x & Kotlin/Android)
         error_diagnosis = error_analyzer.analyze_text(effective_query or message)
@@ -1394,6 +2052,7 @@ def create_app(
                     "exceeds_threshold": brain_stats["exceeds_threshold"],
                     "ocr_available": image_analyzer.is_ocr_available(),
                 },
+                "browser_agent": browser_agent.get_capabilities(),
             }
         )
 
@@ -1437,6 +2096,10 @@ def create_app(
         online_docs_enabled = bool(payload.get("online_docs_enabled", False))
         ollama_model = str(payload.get("ollama_model") or "qwen2.5-coder:1.5b").strip()
         ollama_url = payload.get("ollama_url")
+        browser_headless = bool(payload.get("browser_headless", True))
+        external_llm_url = str(payload.get("external_llm_url") or "").strip()
+        external_llm_model = str(payload.get("external_llm_model") or "").strip()
+        external_llm_api_key = str(payload.get("external_llm_api_key") or "").strip()
 
         result = _build_chat_response(
             message=message,
@@ -1450,8 +2113,74 @@ def create_app(
             online_docs_enabled=online_docs_enabled,
             ollama_model=ollama_model,
             ollama_url=ollama_url,
+            browser_headless=browser_headless,
+            external_llm_url=external_llm_url,
+            external_llm_model=external_llm_model,
+            external_llm_api_key=external_llm_api_key,
         )
         return jsonify(result)
+
+    @app.post("/browser/audit")
+    def browser_audit_endpoint() -> Any:
+        payload = request.get_json(silent=True) or {}
+        url = str(payload.get("url") or "").strip()
+        if not url:
+            return jsonify({"status": "error", "error": "Field 'url' wajib diisi."}), 400
+        if not re.match(r"^https?://", url, re.IGNORECASE):
+            url = f"http://{url}"
+        sid = brain.sanitize_session_id(str(payload.get("session_id") or "default"))
+        report = browser_agent.run_audit(
+            url=url,
+            session_id=sid,
+            username=str(payload.get("username") or "").strip(),
+            password=str(payload.get("password") or "").strip(),
+            headless=bool(payload.get("headless", True)),
+        )
+        return jsonify(
+            {
+                "status": "ok" if report.get("ok") else "error",
+                "markdown": browser_agent.format_audit_markdown(report),
+                **report,
+            }
+        ), (200 if report.get("ok") else 400)
+
+    @app.get("/browser/recordings")
+    def browser_recordings_endpoint() -> Any:
+        limit = min(max(int(request.args.get("limit", 20)), 1), 50)
+        return jsonify(
+            {
+                "status": "ok",
+                "capabilities": browser_agent.get_capabilities(),
+                "recordings": browser_agent.list_recordings(limit=limit),
+            }
+        )
+
+    @app.post("/agent/run")
+    def agent_run_endpoint() -> Any:
+        payload = request.get_json(silent=True) or {}
+        goal = str(payload.get("goal") or payload.get("message") or "Audit proyek workspace").strip()
+        ws = str(payload.get("workspacePath") or payload.get("workspace_path") or executor.default_workspace).strip()
+        report = coding_agent.run(
+            goal=goal,
+            workspace_path=ws,
+            explicit_cli=str(payload.get("cli_command") or "").strip(),
+            wants_cli=bool(payload.get("run_cli", True)),
+            search_term=str(payload.get("search_term") or "").strip(),
+        )
+        return jsonify(
+            {
+                "status": "ok" if report.get("ok") else "error",
+                "markdown": coding_agent.format_report_markdown(report),
+                **report,
+            }
+        ), (200 if report.get("ok") else 400)
+
+    @app.get("/providers/local")
+    def local_providers_endpoint() -> Any:
+        ollama_url = str(request.args.get("ollama_url") or "http://127.0.0.1:11434")
+        custom_url = str(request.args.get("custom_url") or "")
+        providers = probe_local_llm_providers(ollama_url=ollama_url, custom_base_url=custom_url)
+        return jsonify({"status": "ok", "providers": providers})
 
     @app.get("/system/specs")
     def system_specs_endpoint() -> Any:

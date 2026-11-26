@@ -57,6 +57,8 @@ COMMAND_WHITELIST: dict[tuple[str, ...], dict[str, Any]] = {
     ("python3", "-m", "venv"): {"requires_confirmation": True, "max_extra_args": 2, "description": "Buat virtual environment Python 3"},
     ("python", "-m", "pytest"): {"requires_confirmation": False, "max_extra_args": 6, "description": "Jalankan unit test pytest"},
     ("python3", "-m", "pytest"): {"requires_confirmation": False, "max_extra_args": 6, "description": "Jalankan unit test pytest"},
+    ("python", "-m", "unittest"): {"requires_confirmation": False, "max_extra_args": 6, "description": "Jalankan unit test Python unittest"},
+    ("python3", "-m", "unittest"): {"requires_confirmation": False, "max_extra_args": 6, "description": "Jalankan unit test Python unittest"},
     ("pip", "install"): {"requires_confirmation": True, "max_extra_args": 6, "description": "Install package Python"},
     ("pip3", "install"): {"requires_confirmation": True, "max_extra_args": 6, "description": "Install package Python 3"},
     # Node.js / JS / TS
@@ -64,6 +66,8 @@ COMMAND_WHITELIST: dict[tuple[str, ...], dict[str, Any]] = {
     ("npm", "init"): {"requires_confirmation": True, "max_extra_args": 2, "description": "Inisialisasi package.json"},
     ("npm", "install"): {"requires_confirmation": True, "max_extra_args": 6, "description": "Install package npm"},
     ("npm", "test"): {"requires_confirmation": False, "max_extra_args": 4, "description": "Jalankan test npm"},
+    ("npm", "run", "compile"): {"requires_confirmation": False, "max_extra_args": 2, "description": "Compile TypeScript / proyek npm"},
+    ("npm", "run", "build"): {"requires_confirmation": False, "max_extra_args": 2, "description": "Build proyek npm"},
     ("npx", "tsc", "--version"): {"requires_confirmation": False, "max_extra_args": 0, "description": "Cek versi TypeScript"},
     # Go
     ("go", "version"): {"requires_confirmation": False, "max_extra_args": 0, "description": "Cek versi Go"},
@@ -71,13 +75,18 @@ COMMAND_WHITELIST: dict[tuple[str, ...], dict[str, Any]] = {
     ("go", "run"): {"requires_confirmation": False, "max_extra_args": 4, "description": "Jalankan file Go"},
     ("go", "build"): {"requires_confirmation": False, "max_extra_args": 4, "description": "Compile proyek Go"},
     ("go", "test"): {"requires_confirmation": False, "max_extra_args": 4, "description": "Jalankan test Go"},
+    ("go", "vet"): {"requires_confirmation": False, "max_extra_args": 4, "description": "Analisis statis Go vet"},
     # Rust
     ("rustc", "--version"): {"requires_confirmation": False, "max_extra_args": 0, "description": "Cek versi Rust"},
     ("cargo", "--version"): {"requires_confirmation": False, "max_extra_args": 0, "description": "Cek versi Cargo"},
     ("cargo", "new"): {"requires_confirmation": True, "max_extra_args": 3, "description": "Buat proyek Rust baru"},
     ("cargo", "run"): {"requires_confirmation": False, "max_extra_args": 4, "description": "Jalankan proyek Rust"},
     ("cargo", "build"): {"requires_confirmation": False, "max_extra_args": 4, "description": "Build proyek Rust"},
+    ("cargo", "check"): {"requires_confirmation": False, "max_extra_args": 4, "description": "Cek kompilasi cepat Rust"},
     ("cargo", "test"): {"requires_confirmation": False, "max_extra_args": 4, "description": "Jalankan test Rust"},
+    # Git read-only diagnostics
+    ("git", "status"): {"requires_confirmation": False, "max_extra_args": 3, "description": "Lihat status git workspace"},
+    ("git", "diff"): {"requires_confirmation": False, "max_extra_args": 4, "description": "Lihat perubahan git diff"},
     # Kotlin / Gradle
     ("kotlinc", "-version"): {"requires_confirmation": False, "max_extra_args": 0, "description": "Cek versi Kotlin compiler"},
     ("kotlin", "-version"): {"requires_confirmation": False, "max_extra_args": 0, "description": "Cek versi Kotlin runtime"},
