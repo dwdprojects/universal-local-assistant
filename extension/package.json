@@ -64,6 +64,13 @@
           "command": "universalAssistant.openPanel",
           "group": "navigation"
         }
+      ],
+      "editor/context": [
+        {
+          "command": "universalAssistant.addSelectionToChat",
+          "when": "editorHasSelection",
+          "group": "navigation@1"
+        }
       ]
     },
     "keybindings": [
@@ -71,6 +78,12 @@
         "command": "universalAssistant.openPanel",
         "key": "ctrl+alt+u",
         "mac": "cmd+alt+u"
+      },
+      {
+        "command": "universalAssistant.addSelectionToChat",
+        "key": "ctrl+l",
+        "mac": "cmd+l",
+        "when": "editorTextFocus && editorHasSelection"
       }
     ],
     "commands": [
@@ -78,6 +91,11 @@
         "command": "universalAssistant.openPanel",
         "title": "Universal Assistant: Open Chat Panel",
         "icon": "media/icon.svg"
+      },
+      {
+        "command": "universalAssistant.addSelectionToChat",
+        "title": "Universal Assistant: Chat with Selected Code (Ctrl+L)",
+        "icon": "$(comment-discussion)"
       },
       {
         "command": "universalAssistant.askQuestion",
@@ -142,6 +160,18 @@
       {
         "command": "universalAssistant.selectOllamaModel",
         "title": "Universal Assistant: Select Coding Agent Model (Auto by Laptop Specs)"
+      },
+      {
+        "command": "universalAssistant.runBrowserAgent",
+        "title": "Universal Assistant: Browser Agent (Audit & Record Web)"
+      },
+      {
+        "command": "universalAssistant.runCodingAgent",
+        "title": "Universal Assistant: Run Autonomous Coding Agent (Workspace + CLI)"
+      },
+      {
+        "command": "universalAssistant.viewBrowserRecordings",
+        "title": "Universal Assistant: View Browser Recordings & HTML Reports"
       }
     ],
     "configuration": {
@@ -183,14 +213,14 @@
         },
         "universalAssistant.engineMode": {
           "type": "string",
-          "enum": ["classic", "hybrid_llm", "compare"],
+          "enum": ["classic", "hybrid_llm", "external_llm", "compare"],
           "default": "classic",
-          "description": "Flag mode mesin: classic (Opsi 1, 0% LLM), hybrid_llm (Opsi 2, Ollama lokal + RAG), atau compare (bandingkan Opsi 1 vs Opsi 2)."
+          "description": "Flag mode mesin: classic (Opsi 1, 0% LLM), hybrid_llm (Opsi 2, Ollama lokal), external_llm (Opsi 3, Server Lokal/LAN OpenAI-Compatible: LM Studio/llama.cpp/vLLM), atau compare."
         },
         "universalAssistant.onlineDocsEnabled": {
           "type": "boolean",
           "default": false,
-          "description": "Flag pencarian dokumentasi resmi online (pub.dev, StackOverflow, docs resmi) dengan cache lokal."
+          "description": "Flag pencarian dokumentasi resmi online (pub.dev, StackOverflow, docs resmi) & web scraping dengan cache lokal."
         },
         "universalAssistant.ollamaUrl": {
           "type": "string",
@@ -201,6 +231,26 @@
           "type": "string",
           "default": "qwen2.5-coder:1.5b",
           "description": "Model coding lokal Ollama (disarankan qwen2.5-coder:1.5b untuk CPU-only laptop 16GB RAM)."
+        },
+        "universalAssistant.browserHeadless": {
+          "type": "boolean",
+          "default": false,
+          "description": "Jalankan Browser Agent di background tanpa jendela Chrome (false = tampilkan jendela Chrome bergerak otomatis mirip Antigravity)."
+        },
+        "universalAssistant.externalLlmUrl": {
+          "type": "string",
+          "default": "",
+          "description": "URL server AI lokal/LAN berstandar OpenAI-compatible (contoh: http://127.0.0.1:1234/v1 untuk LM Studio, http://127.0.0.1:8080/v1 untuk llama.cpp, atau http://192.168.x.x:11434/v1 untuk Ollama GPU LAN). Kosongkan untuk auto-detect server lokal."
+        },
+        "universalAssistant.externalLlmModel": {
+          "type": "string",
+          "default": "",
+          "description": "Nama model pada server Local/LAN OpenAI-compatible (opsional; otomatis ambil model pertama bila kosong)."
+        },
+        "universalAssistant.externalLlmApiKey": {
+          "type": "string",
+          "default": "",
+          "description": "API key opsional (kosongkan untuk server lokal LM Studio / llama.cpp / Ollama LAN)."
         }
       }
     }

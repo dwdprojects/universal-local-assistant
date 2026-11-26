@@ -562,6 +562,54 @@ textarea:focus-visible {
   font-size: 11px;
 }
 
+.attached-snippet-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(88, 166, 255, 0.45);
+  background: rgba(56, 139, 253, 0.1);
+  color: var(--vscode-foreground);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11.5px;
+}
+
+.snippet-lang-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(56, 139, 253, 0.22);
+  color: #58a6ff;
+  text-transform: uppercase;
+}
+
+.snippet-jump-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.snippet-fname {
+  color: var(--vscode-textLink-foreground, #58a6ff);
+  font-weight: 600;
+}
+
+.snippet-lines {
+  color: var(--vscode-descriptionForeground);
+}
+
+.snippet-jump-btn:hover .snippet-fname {
+  text-decoration: underline;
+}
+
 .attached-remove {
   border: none;
   background: transparent;
@@ -1303,5 +1351,272 @@ textarea:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* =====================================================================
+   Antigravity Style: Link Eksternal & Kartu Referensi Web (Scraping)
+   ===================================================================== */
+
+.ext-link {
+  color: var(--vscode-textLink-foreground, #58a6ff);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.ext-link:hover {
+  color: var(--vscode-textLink-activeForeground, #79c0ff);
+}
+
+.web-refs-box {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 8px;
+  background: var(--vscode-editor-background);
+  overflow: hidden;
+}
+
+.web-refs-summary {
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+  user-select: none;
+  background: var(--vscode-editorGroupHeader-tabsBackground, rgba(127, 127, 127, 0.08));
+}
+
+.web-refs-summary:hover {
+  color: var(--vscode-foreground);
+}
+
+.web-refs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid var(--vscode-panel-border);
+}
+
+.web-ref-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-sideBar-background, transparent);
+  color: var(--vscode-foreground);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.web-ref-card:hover {
+  border-color: var(--vscode-focusBorder);
+  background: var(--vscode-list-hoverBackground);
+}
+
+.web-ref-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+.web-ref-idx {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-weight: 700;
+  color: var(--vscode-textLink-foreground, #58a6ff);
+}
+
+.web-ref-domain {
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.web-ref-scraped {
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  background: rgba(63, 185, 80, 0.18);
+  color: #3fb950;
+}
+
+.web-ref-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vscode-textLink-foreground, #58a6ff);
+  line-height: 1.3;
+}
+
+.web-ref-snippet {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--vscode-descriptionForeground);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* =====================================================================
+   Antigravity Style: Agent Steps Timeline, Browser Recording Card, & Opsi 3 Flag
+   ===================================================================== */
+
+.flag-external,
+.resp-flag-tag.tag-external {
+  border-color: rgba(163, 113, 247, 0.6);
+  background: rgba(163, 113, 247, 0.14);
+  color: #bc8cff;
+}
+
+.agent-steps-box {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 8px;
+  background: var(--vscode-editor-background);
+  overflow: hidden;
+}
+
+.agent-steps-summary {
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+  cursor: pointer;
+  user-select: none;
+  background: var(--vscode-editorGroupHeader-tabsBackground, rgba(127, 127, 127, 0.08));
+}
+
+.agent-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--vscode-panel-border);
+}
+
+.agent-step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.step-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-top: 5px;
+  flex-shrink: 0;
+}
+
+.step-dot-ok {
+  background: #3fb950;
+}
+
+.step-dot-warn {
+  background: #d29922;
+}
+
+.step-dot-err {
+  background: #f85149;
+}
+
+.step-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.step-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.step-ms {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  flex-shrink: 0;
+}
+
+.step-detail {
+  font-size: 10.5px;
+  color: var(--vscode-descriptionForeground);
+  margin-top: 1px;
+  word-break: break-word;
+}
+
+.recording-card {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--vscode-editor-background);
+  display: flex;
+  flex-direction: column;
+}
+
+.recording-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  background: var(--vscode-editorGroupHeader-tabsBackground, rgba(127, 127, 127, 0.1));
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.recording-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+
+.recording-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rec-pill {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--vscode-panel-border);
+  color: var(--vscode-descriptionForeground);
+}
+
+.rec-pill-ok {
+  border-color: rgba(63, 185, 80, 0.45);
+  color: #3fb950;
+}
+
+.rec-pill-err {
+  border-color: rgba(248, 81, 73, 0.5);
+  color: #f85149;
+}
+
+.recording-shot {
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  object-position: top;
+  display: block;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.recording-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 10px;
 }
 

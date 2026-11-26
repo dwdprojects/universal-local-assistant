@@ -31,16 +31,24 @@ export function activate(context: vscode.ExtensionContext): void {
     onlineDocsEnabled: boolean;
     ollamaModel: string;
     ollamaUrl: string;
+    browserHeadless: boolean;
+    externalLlmUrl: string;
+    externalLlmModel: string;
+    externalLlmApiKey: string;
   } => {
     const cfg = vscode.workspace.getConfiguration('universalAssistant');
     const mode = cfg.get<string>('engineMode', 'classic');
     const engineMode: EngineMode =
-      mode === 'hybrid_llm' || mode === 'compare' ? mode : 'classic';
+      mode === 'hybrid_llm' || mode === 'external_llm' || mode === 'compare' ? mode : 'classic';
     return {
       engineMode,
       onlineDocsEnabled: cfg.get<boolean>('onlineDocsEnabled', false),
       ollamaModel: cfg.get<string>('ollamaModel', 'qwen2.5-coder:1.5b'),
       ollamaUrl: cfg.get<string>('ollamaUrl', 'http://127.0.0.1:11434'),
+      browserHeadless: cfg.get<boolean>('browserHeadless', false),
+      externalLlmUrl: cfg.get<string>('externalLlmUrl', ''),
+      externalLlmModel: cfg.get<string>('externalLlmModel', ''),
+      externalLlmApiKey: cfg.get<string>('externalLlmApiKey', ''),
     };
   };
 
@@ -800,32 +808,166 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
+  const doConfigureLocalServer = async (): Promise<void> => {
+    const cfg = vscode.workspace.getConfiguration('universalAssistant');
+    const cur = getFlagConfig();
+    let probeLines = '';
+    try {
+      const providers = await apiClient.getLocalProviders(cur.ollamaUrl, cur.externalLlmUrl);
+      const active = providers.filter((p) => p.running);
+      if (active.length > 0) {
+        probeLines = `Aktif terdeteksi: ${active.map((p) => `${p.name} (${p.base_url})`).join(', ')}`;
+      }
+    } catch {
+      // Abaikan jika backend belum menyala
+    }
+
+    const urlInput = await vscode.window.showInputBox({
+      prompt: `URL Server AI Lokal/LAN OpenAI-Compatible (kosongkan = auto-detect). ${probeLines}`,
+      value: cur.externalLlmUrl,
+      placeHolder: 'http://127.0.0.1:1234/v1 (LM Studio) atau http://192.168.1.50:11434/v1 (Ollama LAN)',
+      ignoreFocusOut: true,
+    });
+    if (urlInput === undefined) {
+      return;
+    }
+    const modelInput = await vscode.window.showInputBox({
+      prompt: 'Nama model pada server lokal/LAN (opsional, kosongkan agar otomatis memilih model aktif)',
+      value: cur.externalLlmModel,
+      placeHolder: 'Contoh: qwen2.5-coder-14b-instruct atau qwen2.5-coder:7b',
+      ignoreFocusOut: true,
+    });
+    if (modelInput === undefined) {
+      return;
+    }
+
+    await cfg.update('externalLlmUrl', urlInput.trim(), vscode.ConfigurationTarget.Global);
+    await cfg.update('externalLlmModel', modelInput.trim(), vscode.ConfigurationTarget.Global);
+    await cfg.update('engineMode', 'external_llm', vscode.ConfigurationTarget.Global);
+    sidebarProvider.notifyContextChanged();
+    vscode.window.showInformationMessage(
+      `Opsi 3 (Local/LAN Server) aktif: ${urlInput.trim() || 'Auto-detect server lokal'}`
+    );
+  };
+
+  const doRunBrowserAgent = async (): Promise<void> => {
+    const url = await vscode.window.showInputBox({
+      prompt: 'Langkah 1/3 — Masukkan URL web atau localhost yang ingin diaudit & direkam Browser Agent',
+      placeHolder: 'Contoh: http://localhost:3000 atau https://example.com',
+      ignoreFocusOut: true,
+    });
+    if (!url || !url.trim()) {
+      return;
+    }
+    const username = await vscode.window.showInputBox({
+      prompt: 'Langkah 2/3 — Username / Email untuk login (OPSIONAL — tekan Enter untuk lewati)',
+      placeHolder: 'Kosongkan jika tidak perlu login',
+      ignoreFocusOut: true,
+    });
+    if (username === undefined) {
+      return;
+    }
+    let password = '';
+    if (username.trim()) {
+      const pw = await vscode.window.showInputBox({
+        prompt: 'Langkah 3/3 — Password login (HANYA dipakai di RAM selama audit, tidak disimpan ke disk)',
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (pw === undefined) {
+        return;
+      }
+      password = pw;
+    }
+
+    const promptText =
+      username.trim() && password
+        ? `coba analisis web ini ${url.trim()} username: ${username.trim()} password: ${password}`
+        : `coba analisis web ini ${url.trim()}`;
+    await sidebarProvider.askFromCommand(promptText);
+  };
+
+  const doRunCodingAgent = async (): Promise<void> => {
+    const goal = await vscode.window.showInputBox({
+      prompt: 'Masukkan tugas Autonomous Coding Agent (scan workspace + cari kode + jalankan CLI aman)',
+      value: 'agent: audit proyek ini dan cek error pakai cli',
+      placeHolder: 'Contoh: agent: jalankan flutter analyze dan diagnosa error',
+      ignoreFocusOut: true,
+    });
+    if (!goal || !goal.trim()) {
+      return;
+    }
+    const prefixed = /^\s*(?:\/agent|agent\s*:)/i.test(goal) ? goal.trim() : `agent: ${goal.trim()}`;
+    await sidebarProvider.askFromCommand(prefixed);
+  };
+
+  const doViewBrowserRecordings = async (): Promise<void> => {
+    try {
+      const res = await apiClient.getBrowserRecordings(20);
+      if (!res.recordings || res.recordings.length === 0) {
+        vscode.window.showInformationMessage(
+          'Belum ada rekaman Browser Agent. Jalankan "Browser Agent" atau kirim URL web ke chat terlebih dahulu.'
+        );
+        return;
+      }
+      const picked = await vscode.window.showQuickPick(
+        res.recordings.map((r) => ({
+          label: `$(device-camera-video) ${r.run_id}`,
+          description: `${r.size_kb} KB · ${r.screenshots.length} screenshot`,
+          detail: r.video_path || r.dir_path,
+          item: r,
+        })),
+        { placeHolder: 'Pilih rekaman Browser Agent untuk dibuka' }
+      );
+      if (!picked) {
+        return;
+      }
+      const targetPath = picked.item.video_path || picked.item.dir_path;
+      await vscode.env.openExternal(vscode.Uri.file(targetPath));
+    } catch (err) {
+      await handleApiError(err);
+    }
+  };
+
   const doSwitchEngineMode = async (): Promise<void> => {
     const cur = getFlagConfig();
+    type ModeChoice = EngineMode | 'pick_model' | 'config_local_server';
     const picked = await vscode.window.showQuickPick(
       [
         {
           label: `${cur.engineMode === 'classic' ? '$(check) ' : ''}Flag: Opsi 1 | Classic Local (0% LLM)`,
-          description: 'TF-IDF + Local SDK Sync + Error Analyzer + Template (Super cepat < 100 ms)',
-          mode: 'classic' as EngineMode | 'pick_model',
+          description: 'Instan (< 50 ms) + Browser Agent + Coding Agent CLI + Web Search',
+          mode: 'classic' as ModeChoice,
         },
         {
           label: `${cur.engineMode === 'hybrid_llm' ? '$(check) ' : ''}Flag: Opsi 2 | Hybrid Local Ollama (${cur.ollamaModel})`,
-          description: 'Local LLM Ollama diperkaya konteks file, SDK lokal, & Online Docs',
-          mode: 'hybrid_llm' as EngineMode | 'pick_model',
+          description: 'Local LLM Ollama di laptop ini diperkaya fakta file, CLI, Browser Agent, & Web',
+          mode: 'hybrid_llm' as ModeChoice,
+        },
+        {
+          label: `${cur.engineMode === 'external_llm' ? '$(check) ' : ''}Flag: Opsi 3 | Local/LAN Fast Server (LM Studio / llama.cpp / GPU LAN)`,
+          description: cur.externalLlmUrl
+            ? `Endpoint: ${cur.externalLlmUrl} (${cur.externalLlmModel || 'auto'})`
+            : 'Auto-detect server OpenAI-compatible lokal (LM Studio :1234 / llama.cpp :8080 / Ollama LAN)',
+          mode: 'external_llm' as ModeChoice,
         },
         {
           label: `${cur.engineMode === 'compare' ? '$(check) ' : ''}Flag: Compare Mode (Opsi 1 vs Opsi 2)`,
           description: 'Jalankan keduanya sekaligus & bandingkan kualitas + latensi (ms) secara langsung',
-          mode: 'compare' as EngineMode | 'pick_model',
+          mode: 'compare' as ModeChoice,
         },
         {
           label: '$(star-full) Pilih / Upgrade Model Coding Ollama (Otomatis Sesuai Spek Laptop)...',
           description: `Saat ini: ${cur.ollamaModel} | Lihat opsi 0.5B / 1.5B / 3B / 7B / 14B / 32B`,
-          mode: 'pick_model' as EngineMode | 'pick_model',
+          mode: 'pick_model' as ModeChoice,
+        },
+        {
+          label: '$(server) Konfigurasi Server AI Lokal/LAN (LM Studio / llama.cpp / Ollama GPU LAN)...',
+          description: cur.externalLlmUrl || 'Belum diatur (mode auto-detect lokal)',
+          mode: 'config_local_server' as ModeChoice,
         },
       ],
-      { placeHolder: 'Pilih Flag Engine atau Ganti Model Coding Ollama' }
+      { placeHolder: 'Pilih Flag Engine atau Konfigurasi Model AI Lokal' }
     );
     if (!picked) {
       return;
@@ -833,6 +975,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
     if (picked.mode === 'pick_model') {
       await doSelectOllamaModel();
+      return;
+    }
+    if (picked.mode === 'config_local_server') {
+      await doConfigureLocalServer();
       return;
     }
 
@@ -935,6 +1081,9 @@ export function activate(context: vscode.ExtensionContext): void {
       onSelectOllamaModel: doSelectOllamaModel,
       onToggleOnlineDocs: doToggleOnlineDocs,
       onShowSystemSpecs: doShowSystemSpecs,
+      onRunBrowserAgent: doRunBrowserAgent,
+      onRunCodingAgent: doRunCodingAgent,
+      onViewBrowserRecordings: doViewBrowserRecordings,
       onHardwareSpecsCheck: checkHardwareModelUpgrade,
       onCacheThresholdCheck: checkAndNotifyCacheThreshold,
       handleApiError,
@@ -1237,7 +1386,141 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('universalAssistant.selectOllamaModel', async () => {
       await doSelectOllamaModel();
+    }),
+    vscode.commands.registerCommand('universalAssistant.runBrowserAgent', async () => {
+      await doRunBrowserAgent();
+    }),
+    vscode.commands.registerCommand('universalAssistant.runCodingAgent', async () => {
+      await doRunCodingAgent();
+    }),
+    vscode.commands.registerCommand('universalAssistant.viewBrowserRecordings', async () => {
+      await doViewBrowserRecordings();
     })
+  );
+
+  // 17. Antigravity-Style: Pilih Kode -> Chat (Ctrl+L) -> Chip `file#Lstart-end` di Composer
+  const selectionHintDecoration = vscode.window.createTextEditorDecorationType({
+    after: {
+      contentText: '  Chat  Ctrl+L  ',
+      margin: '0 0 0 14px',
+      color: new vscode.ThemeColor('editorHoverWidget.foreground'),
+      backgroundColor: new vscode.ThemeColor('editorHoverWidget.background'),
+      border: '1px solid rgba(139, 148, 158, 0.45)',
+      fontWeight: '600',
+    },
+    rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
+  });
+
+  const updateSelectionHint = (editor?: vscode.TextEditor): void => {
+    const ed = editor || vscode.window.activeTextEditor;
+    if (!ed) {
+      return;
+    }
+    const sel = ed.selection;
+    if (!sel || sel.isEmpty) {
+      ed.setDecorations(selectionHintDecoration, []);
+      return;
+    }
+    const anchorLine = Math.min(sel.start.line, ed.document.lineCount - 1);
+    const lineEndPos = ed.document.lineAt(anchorLine).range.end;
+    ed.setDecorations(selectionHintDecoration, [
+      {
+        range: new vscode.Range(lineEndPos, lineEndPos),
+      },
+    ]);
+  };
+
+  const doAddSelectionToChat = async (): Promise<void> => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.selection.isEmpty) {
+      vscode.window.showInformationMessage(
+        'Blok/pilih dulu potongan kode di editor, lalu tekan Ctrl+L atau klik Chat.'
+      );
+      return;
+    }
+
+    const sel = editor.selection;
+    const doc = editor.document;
+    const startLine = sel.start.line + 1;
+    const endLine =
+      sel.end.character === 0 && sel.end.line > sel.start.line
+        ? sel.end.line
+        : sel.end.line + 1;
+    const selectedContent = doc.getText(sel).slice(0, 8000);
+    const wsRoot =
+      vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath ||
+      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ||
+      '';
+    const fsPath = doc.uri.fsPath;
+    const fileName = path.basename(fsPath);
+    const relativePath = (
+      wsRoot && fsPath.startsWith(wsRoot) ? path.relative(wsRoot, fsPath) : fileName
+    ).replace(/\\/g, '/');
+
+    await vscode.commands.executeCommand('universalAssistant.chatView.focus');
+    sidebarProvider.attachSelectedSnippet({
+      id: `${fsPath}:${startLine}-${endLine}`,
+      fileName,
+      relativePath,
+      filePath: fsPath,
+      languageId: doc.languageId,
+      startLine,
+      endLine,
+      content: selectedContent,
+    });
+  };
+
+  context.subscriptions.push(
+    selectionHintDecoration,
+    vscode.window.onDidChangeTextEditorSelection((ev) => updateSelectionHint(ev.textEditor)),
+    vscode.window.onDidChangeActiveTextEditor((ed) => updateSelectionHint(ed)),
+    vscode.commands.registerCommand('universalAssistant.addSelectionToChat', async () => {
+      await doAddSelectionToChat();
+    }),
+    // Hover button klik langsung `[Chat (Ctrl+L)]` tepat di atas kode yang diblok!
+    vscode.languages.registerHoverProvider('*', {
+      provideHover(document, position) {
+        const editor = vscode.window.activeTextEditor;
+        if (!editor || editor.document.uri.toString() !== document.uri.toString()) {
+          return undefined;
+        }
+        const sel = editor.selection;
+        if (sel.isEmpty || !sel.contains(position)) {
+          return undefined;
+        }
+        const sLine = sel.start.line + 1;
+        const eLine =
+          sel.end.character === 0 && sel.end.line > sel.start.line ? sel.end.line : sel.end.line + 1;
+        const refTag = `${path.basename(document.uri.fsPath)}#L${sLine}${eLine > sLine ? `-${eLine}` : ''}`;
+        const md = new vscode.MarkdownString(
+          `[$(comment-discussion) **Chat** \`Ctrl+L\`](command:universalAssistant.addSelectionToChat)  ·  \`${refTag}\` *(Universal Assistant)*`
+        );
+        md.isTrusted = true;
+        md.supportThemeIcons = true;
+        return new vscode.Hover(md, sel);
+      },
+    }),
+    // Lampu Quick Fix pada baris terpilih agar juga mudah diklik 1x
+    vscode.languages.registerCodeActionsProvider(
+      '*',
+      {
+        provideCodeActions(_document, range) {
+          if (range.isEmpty) {
+            return undefined;
+          }
+          const action = new vscode.CodeAction(
+            'Universal Assistant: Chat dengan Kode Terpilih (Ctrl+L)',
+            vscode.CodeActionKind.QuickFix
+          );
+          action.command = {
+            command: 'universalAssistant.addSelectionToChat',
+            title: 'Chat with Selected Code (Ctrl+L)',
+          };
+          return [action];
+        },
+      },
+      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }
+    )
   );
 
   // Cek status backend saat aktivasi (dan auto-start jika diaktifkan di setting)

@@ -14,6 +14,17 @@ export interface AttachedFileContext {
   content?: string;
 }
 
+export interface SelectedCodeSnippet {
+  id: string;
+  fileName: string;
+  relativePath: string;
+  filePath: string;
+  languageId?: string;
+  startLine: number;
+  endLine: number;
+  content: string;
+}
+
 export interface EditorContext {
   languageId?: string;
   fileName?: string;
@@ -21,6 +32,7 @@ export interface EditorContext {
   workspacePath?: string;
   selectedText?: string;
   attachedFiles?: AttachedFileContext[];
+  selectedSnippets?: SelectedCodeSnippet[];
 }
 
 export interface ImageAttachment {
@@ -149,7 +161,60 @@ export interface ProposedChangeHint {
   active_file_path?: string | null;
 }
 
-export type EngineMode = 'classic' | 'hybrid_llm' | 'compare';
+export type EngineMode = 'classic' | 'hybrid_llm' | 'external_llm' | 'compare';
+
+export interface AgentStepItem {
+  step: number;
+  tool?: string;
+  action?: string;
+  title: string;
+  status: string;
+  duration_ms: number;
+  summary?: string;
+  detail?: string;
+}
+
+export interface BrowserAuditReport {
+  ok: boolean;
+  run_id?: string;
+  url: string;
+  final_url?: string;
+  title?: string;
+  http_status?: number | null;
+  load_ms?: number;
+  browser_name?: string;
+  headless?: boolean;
+  captcha_detected?: boolean;
+  captcha_reason?: string;
+  console_errors?: Array<{ type: string; text: string }>;
+  failed_requests?: Array<{ status: number | string; method: string; url: string }>;
+  recommendations?: string[];
+  recording_dir?: string;
+  video_path?: string;
+  screenshots?: string[];
+  screenshot_data_url?: string;
+  html_artifact_path?: string;
+  error?: string;
+}
+
+export interface BrowserRecordingItem {
+  session_id: string;
+  run_id: string;
+  dir_path: string;
+  video_path: string;
+  screenshots: string[];
+  size_kb: number;
+  updated_at: string;
+}
+
+export interface LocalProviderItem {
+  id: string;
+  name: string;
+  base_url: string;
+  running: boolean;
+  models: string[];
+  note: string;
+}
 
 export interface ChatFlags {
   engine_mode: EngineMode;
@@ -234,6 +299,24 @@ export interface SystemSpecsResponse {
   };
 }
 
+export interface WebReference {
+  source: string;
+  domain: string;
+  title: string;
+  url: string;
+  snippet: string;
+  scraped: boolean;
+}
+
+export interface ProposedFileItem {
+  file_name: string;
+  target_path?: string;
+  language: string;
+  code: string;
+  action_hint?: 'create' | 'modify' | 'auto';
+  replace_full?: boolean;
+}
+
 export interface ChatResponse {
   status: string;
   needs_clarification: boolean;
@@ -242,9 +325,14 @@ export interface ChatResponse {
   code: string;
   code_language: string;
   proposed_change?: ProposedChangeHint | null;
+  proposed_changes?: ProposedFileItem[];
   brain_context?: BrainContextInfo;
   flags?: ChatFlags;
   comparison?: CompareResult | null;
+  web_references?: WebReference[];
+  browser_audit?: BrowserAuditReport | null;
+  agent_steps?: AgentStepItem[];
+  html_artifact_path?: string;
   sources: SourceInfo[];
   deprecated_warnings: DeprecatedWarning[];
   version_info?: {
@@ -448,11 +536,20 @@ export class ApiClient {
       onlineDocsEnabled?: boolean;
       ollamaModel?: string;
       ollamaUrl?: string;
+      browserHeadless?: boolean;
+      externalLlmUrl?: string;
+      externalLlmModel?: string;
+      externalLlmApiKey?: string;
     }
   ): Promise<ChatResponse> {
     try {
-      const needsLongTimeout = options?.engineMode === 'hybrid_llm' || options?.engineMode === 'compare';
-      const res = await this.getClient(needsLongTimeout ? 90000 : 30000).post<ChatResponse>('/chat', {
+      const hasUrlOrAgent = /https?:\/\/|localhost:\d+|\/agent|\b(audit|analisis\s+web|cek\s+web|flutter\s+analyze|pytest)\b/i.test(message);
+      const needsLongTimeout =
+        options?.engineMode === 'hybrid_llm' ||
+        options?.engineMode === 'external_llm' ||
+        options?.engineMode === 'compare' ||
+        hasUrlOrAgent;
+      const res = await this.getClient(needsLongTimeout ? 120000 : 35000).post<ChatResponse>('/chat', {
         message,
         context,
         language: overrideLanguage || undefined,
@@ -463,8 +560,38 @@ export class ApiClient {
         online_docs_enabled: Boolean(options?.onlineDocsEnabled),
         ollama_model: options?.ollamaModel || 'qwen2.5-coder:1.5b',
         ollama_url: options?.ollamaUrl || undefined,
+        browser_headless: options?.browserHeadless ?? false,
+        external_llm_url: options?.externalLlmUrl || undefined,
+        external_llm_model: options?.externalLlmModel || undefined,
+        external_llm_api_key: options?.externalLlmApiKey || undefined,
       });
       return res.data;
+    } catch (err) {
+      this.wrapError(err);
+    }
+  }
+
+  public async getBrowserRecordings(limit = 20): Promise<{
+    recordings: BrowserRecordingItem[];
+    capabilities: { local_browser_name: string; recordings_dir: string; artifacts_dir: string };
+  }> {
+    try {
+      const res = await this.getClient(10000).get('/browser/recordings', { params: { limit } });
+      return res.data;
+    } catch (err) {
+      this.wrapError(err);
+    }
+  }
+
+  public async getLocalProviders(ollamaUrl?: string, customUrl?: string): Promise<LocalProviderItem[]> {
+    try {
+      const res = await this.getClient(8000).get<{ providers: LocalProviderItem[] }>('/providers/local', {
+        params: {
+          ollama_url: ollamaUrl || undefined,
+          custom_url: customUrl || undefined,
+        },
+      });
+      return res.data.providers || [];
     } catch (err) {
       this.wrapError(err);
     }

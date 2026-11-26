@@ -127,7 +127,7 @@
         <div id="mentionList" class="mention-list"></div>
       </div>
 
-      <!-- Popover Add Context (Gaya Antigravity: + -> Files / Mention / Folder / Ajari Bot) -->
+      <!-- Popover Add Context Minimalis (Gaya Antigravity: cukup Files & @ Mention, sisanya otomatis dari prompt!) -->
       <div id="contextMenu" class="context-menu hidden" role="menu" aria-label="Add Context">
         <div class="context-menu-header">Add Context</div>
         <button type="button" class="context-menu-item" data-action="pickFiles" role="menuitem">
@@ -136,32 +136,14 @@
           </svg>
           <span class="context-menu-text">
             <strong>Files</strong>
-            <small>Pilih gambar, screenshot, atau file kode</small>
+            <small>Lampirkan gambar, screenshot, file kode, atau file .md</small>
           </span>
         </button>
         <button type="button" class="context-menu-item" data-action="mentionFile" role="menuitem">
           <span class="context-menu-icon context-menu-at">@</span>
           <span class="context-menu-text">
-            <strong>Mention File</strong>
-            <small>Cari file workspace atau path OS (@)</small>
-          </span>
-        </button>
-        <button type="button" class="context-menu-item" data-action="browseOs" role="menuitem">
-          <svg class="context-menu-icon" width="14" height="14" viewBox="0 0 16 16" fill="none">
-            <path d="M2.2 4.5C2.2 3.7 2.8 3.1 3.6 3.1H6.4L7.7 4.5H12.4C13.2 4.5 13.8 5.1 13.8 5.9V11.6C13.8 12.4 13.2 13 12.4 13H3.6C2.8 13 2.2 12.4 2.2 11.6V4.5Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
-          </svg>
-          <span class="context-menu-text">
-            <strong>Folder / Proyek OS</strong>
-            <small>Jelajahi folder OS &amp; index proyek referensi</small>
-          </span>
-        </button>
-        <button type="button" class="context-menu-item" data-action="teachBot" role="menuitem">
-          <svg class="context-menu-icon" width="14" height="14" viewBox="0 0 16 16" fill="none">
-            <path d="M8 2.2V4M8 12V13.8M3.8 4.4L5 5.6M11 11.4L12.2 12.6M2.2 8H4M12 8H13.8M5.8 10.6C5.1 9.9 4.7 9 4.7 8C4.7 6.2 6.2 4.7 8 4.7C9.8 4.7 11.3 6.2 11.3 8C11.3 9 10.9 9.9 10.2 10.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-          </svg>
-          <span class="context-menu-text">
-            <strong>Ajari Bot (/learn)</strong>
-            <small>Simpan jawaban baru ke Knowledge Base lokal</small>
+            <strong>Mention File / Folder</strong>
+            <small>Tautkan file workspace, .md, atau path OS (@)</small>
           </span>
         </button>
       </div>
@@ -173,8 +155,8 @@
         <textarea
           id="questionInput"
           rows="2"
-          placeholder="Ketik @ tautkan file, klik + untuk Files/Gambar, atau tanya seputar coding..."
-          aria-label="Ketik pertanyaan coding"
+          placeholder="Ketik perintah apa saja: paste link web (+ login), buat file/folder, struktur @file.md, cek error proyek, atau tanya coding..."
+          aria-label="Ketik pertanyaan atau perintah"
         ></textarea>
 
         <div class="composer-toolbar">

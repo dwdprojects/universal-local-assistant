@@ -20,6 +20,7 @@ import {
   EditorContext,
   EngineMode,
   ImageAttachment,
+  SelectedCodeSnippet,
 } from './apiClient';
 import { BackendManager, ServerState } from './backendManager';
 import { ChangeManager, SerializedProposal } from './changeManager';
@@ -33,6 +34,10 @@ export interface ExtensionCallbacks {
     onlineDocsEnabled: boolean;
     ollamaModel: string;
     ollamaUrl: string;
+    browserHeadless: boolean;
+    externalLlmUrl: string;
+    externalLlmModel: string;
+    externalLlmApiKey: string;
   };
   onStartServer: () => Promise<void>;
   onStopServer: () => void;
@@ -47,6 +52,9 @@ export interface ExtensionCallbacks {
   onSelectOllamaModel: () => Promise<void>;
   onToggleOnlineDocs: () => Promise<void>;
   onShowSystemSpecs: () => Promise<void>;
+  onRunBrowserAgent: () => Promise<void>;
+  onRunCodingAgent: () => Promise<void>;
+  onViewBrowserRecordings: () => Promise<void>;
   onHardwareSpecsCheck: () => Promise<void>;
   onCacheThresholdCheck: (cacheMb: number, thresholdMb: number) => Promise<void>;
   handleApiError: (err: unknown) => Promise<void>;
@@ -88,6 +96,15 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private lastCacheMb = 0;
   private cacheExceedsThreshold = false;
   private sessionId = `session_${crypto.randomBytes(5).toString('hex')}`;
+  private pendingSnippetsToAttach: SelectedCodeSnippet[] = [];
+
+  public attachSelectedSnippet(snippet: SelectedCodeSnippet): void {
+    if (this.view) {
+      this.view.webview.postMessage({ type: 'snippetAttached', snippet });
+    } else {
+      this.pendingSnippetsToAttach.push(snippet);
+    }
+  }
 
   public getSessionId(): string {
     return this.sessionId;
@@ -138,6 +155,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             type: 'pendingBarUpdate',
             pending: this.changeManager.getPendingSerialized(),
           });
+          if (this.pendingSnippetsToAttach.length > 0) {
+            for (const sn of this.pendingSnippetsToAttach.splice(0)) {
+              this.view?.webview.postMessage({ type: 'snippetAttached', snippet: sn });
+            }
+          }
           break;
         case 'ask': {
           const text = typeof msg.text === 'string' ? msg.text.trim() : '';
@@ -152,11 +174,35 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 )
                 .slice(0, 4)
             : [];
-          if (text || images.length > 0) {
-            await this.handleUserQuestion(text, attachedPaths, images);
+          const selectedSnippets: SelectedCodeSnippet[] = Array.isArray(msg.selectedSnippets)
+            ? msg.selectedSnippets
+                .filter(
+                  (sn: unknown): sn is SelectedCodeSnippet =>
+                    Boolean(sn && typeof (sn as SelectedCodeSnippet).content === 'string')
+                )
+                .slice(0, 4)
+            : [];
+          if (text || images.length > 0 || selectedSnippets.length > 0) {
+            await this.handleUserQuestion(text, attachedPaths, images, selectedSnippets);
           }
           break;
         }
+        case 'openSnippetLocation':
+          if (typeof msg.filePath === 'string' && fs.existsSync(msg.filePath)) {
+            const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(msg.filePath));
+            const ed = await vscode.window.showTextDocument(doc, { preview: false });
+            const sLine = Math.max(0, (Number(msg.startLine) || 1) - 1);
+            const eLine = Math.max(sLine, (Number(msg.endLine) || sLine + 1) - 1);
+            const targetRange = new vscode.Range(
+              sLine,
+              0,
+              Math.min(eLine, doc.lineCount - 1),
+              doc.lineAt(Math.min(eLine, doc.lineCount - 1)).text.length
+            );
+            ed.selection = new vscode.Selection(targetRange.start, targetRange.end);
+            ed.revealRange(targetRange, vscode.TextEditorRevealType.InCenter);
+          }
+          break;
         case 'pickFiles':
         case 'pickImage':
           await this.handlePickFiles();
@@ -182,6 +228,30 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           break;
         case 'showSystemSpecs':
           await this.callbacks.onShowSystemSpecs();
+          break;
+        case 'runBrowserAgent':
+          await this.callbacks.onRunBrowserAgent();
+          break;
+        case 'runCodingAgent':
+          await this.callbacks.onRunCodingAgent();
+          break;
+        case 'viewBrowserRecordings':
+          await this.callbacks.onViewBrowserRecordings();
+          break;
+        case 'openLocalPath':
+          if (typeof msg.filePath === 'string' && fs.existsSync(msg.filePath)) {
+            const targetUri = vscode.Uri.file(msg.filePath);
+            if (msg.reveal) {
+              await vscode.commands.executeCommand('revealFileInOS', targetUri);
+            } else {
+              await vscode.env.openExternal(targetUri);
+            }
+          }
+          break;
+        case 'openExternalUrl':
+          if (typeof msg.url === 'string' && /^https?:\/\//i.test(msg.url.trim())) {
+            await vscode.env.openExternal(vscode.Uri.parse(msg.url.trim()));
+          }
           break;
         case 'searchFiles':
           await this.handleSearchFiles(typeof msg.query === 'string' ? msg.query : '');
@@ -421,6 +491,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       engineMode: flags.engineMode,
       onlineDocsEnabled: flags.onlineDocsEnabled,
       ollamaModel: flags.ollamaModel,
+      externalLlmModel: flags.externalLlmModel,
+      externalLlmUrl: flags.externalLlmUrl,
       contextLabel: activeContextLabel,
     });
   }
@@ -820,18 +892,34 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private async handleUserQuestion(
     question: string,
     attachedPaths: string[] = [],
-    images: ImageAttachment[] = []
+    images: ImageAttachment[] = [],
+    selectedSnippets: SelectedCodeSnippet[] = []
   ): Promise<void> {
     const baseCtx = this.callbacks.getEditorContext();
     const attachedFiles = this.readAttachedFiles(attachedPaths, question);
+    const effectiveQuestion =
+      question ||
+      (selectedSnippets.length > 0
+        ? 'Jelaskan potongan kode yang dipilih ini.'
+        : images.length > 0
+          ? 'Analisis gambar terlampir'
+          : '');
     const ctx: EditorContext = {
       ...baseCtx,
       attachedFiles: attachedFiles.length > 0 ? attachedFiles : undefined,
+      selectedSnippets: selectedSnippets.length > 0 ? selectedSnippets : undefined,
     };
     const override = this.callbacks.getLanguageOverride();
     const thresholdMb = this.callbacks.getCacheThresholdMb();
 
     const tags: string[] = [];
+    if (selectedSnippets.length > 0) {
+      tags.push(
+        ...selectedSnippets.map(
+          (s) => `${s.fileName}#L${s.startLine}${s.endLine > s.startLine ? `-${s.endLine}` : ''}`
+        )
+      );
+    }
     if (attachedFiles.length > 0) {
       tags.push(...attachedFiles.map((f) => `@${f.fileName}`));
     }
@@ -847,9 +935,15 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             ? `File: ${ctx.fileName}`
             : 'Umum';
 
+    // Sensor password di gelembung chat UI agar sandi tidak pernah tampak/tersimpan di riwayat tampilan
+    const safeDisplayQuestion = effectiveQuestion.replace(
+      /(\b(?:password|passwd|pass|sandi|pwd)\s*(?:=|:|adalah|nya)?\s*["']?)([^\s,"'<>]{1,120})(["']?)/gi,
+      '$1[REDACTED]$3'
+    );
+
     this.view?.webview.postMessage({
       type: 'userMessage',
-      text: question || (images.length > 0 ? 'Analisis gambar terlampir' : ''),
+      text: safeDisplayQuestion,
       contextTag,
       images: images.map((im) => ({ fileName: im.fileName, dataBase64: im.dataBase64 })),
     });
@@ -857,7 +951,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
     try {
       const flagCfg = this.callbacks.getFlagConfig();
-      const response: ChatResponse = await this.apiClient.chat(question, ctx, override, {
+      const response: ChatResponse = await this.apiClient.chat(effectiveQuestion, ctx, override, {
         sessionId: this.sessionId,
         images,
         cacheThresholdMb: thresholdMb,
@@ -865,6 +959,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         onlineDocsEnabled: flagCfg.onlineDocsEnabled,
         ollamaModel: flagCfg.ollamaModel,
         ollamaUrl: flagCfg.ollamaUrl,
+        browserHeadless: flagCfg.browserHeadless,
+        externalLlmUrl: flagCfg.externalLlmUrl,
+        externalLlmModel: flagCfg.externalLlmModel,
+        externalLlmApiKey: flagCfg.externalLlmApiKey,
       });
       const langConf = Math.round((response.analysis.language_confidence || 0) * 100);
       const intentConf = Math.round((response.analysis.intent_confidence || 0) * 100);
@@ -884,9 +982,26 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         }
       }
 
-      // Jika jawaban menghasilkan kode, LANGSUNG stage ke editor utama VS Code + kirim kartu ringkas
-      let serializedProposal: SerializedProposal | null = null;
-      if (response.code && response.code.trim()) {
+      // Jika jawaban menghasilkan 1 atau banyak file (NEW / MODIFIED), LANGSUNG stage ke editor utama VS Code!
+      const serializedProposals: SerializedProposal[] = [];
+      if (Array.isArray(response.proposed_changes) && response.proposed_changes.length > 0) {
+        for (const item of response.proposed_changes) {
+          if (!item || !item.code || !item.code.trim()) {
+            continue;
+          }
+          const created = await this.changeManager.createProposalFromCode({
+            code: item.code,
+            language: item.language || response.code_language || response.analysis.language,
+            suggestedFileName: item.file_name,
+            explicitTargetFile: item.target_path || undefined,
+            actionHint: item.action_hint || 'create',
+            replaceFull: item.replace_full !== false,
+          });
+          if (created) {
+            serializedProposals.push(this.changeManager.serialize(created));
+          }
+        }
+      } else if (response.code && response.code.trim()) {
         const hint = response.proposed_change;
         const created = await this.changeManager.createProposalFromCode({
           code: response.code,
@@ -897,15 +1012,18 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           replaceFull: Boolean(hint?.replace_full),
         });
         if (created) {
-          serializedProposal = this.changeManager.serialize(created);
+          serializedProposals.push(this.changeManager.serialize(created));
         }
       }
+
+      const serializedProposal: SerializedProposal | null = serializedProposals[0] || null;
 
       this.view?.webview.postMessage({
         type: 'assistantMessage',
         payload: {
           ...response,
           proposal: serializedProposal,
+          proposals: serializedProposals,
           originalQuestion: question,
           meta,
         },

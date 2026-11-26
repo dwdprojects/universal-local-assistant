@@ -43,8 +43,9 @@
   let currentServerState = 'stopped';
   let chatHistory = (vscode.getState() && vscode.getState().history) || [];
 
-  // State @ Mention, Attached Files, & Attached Images
+  // State @ Mention, Attached Files, Selected Code Snippets, & Attached Images
   let attachedFiles = [];
+  let attachedSnippets = [];
   let attachedImages = [];
   let mentionFiles = [];
   let mentionActiveIdx = 0;
@@ -123,8 +124,16 @@
     const raw = String(text || '');
     const formatInline = (line) =>
       escapeHtml(line)
+        .replace(
+          /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+          '<a href="#" class="ext-link" data-url="$2">$1</a>'
+        )
         .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-        .replace(/`([^`]+)`/g, '<code>$1</code>');
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(
+          /(^|[\s(])(https?:\/\/[^\s)<]+)/g,
+          '$1<a href="#" class="ext-link" data-url="$2">$2</a>'
+        );
 
     // Pisahkan blok kode fenced (```lang ... ```) agar tidak tampil sebagai backtick mentah
     const parts = raw.split(/(```[a-zA-Z0-9_+-]*[ \t]*\r?\n[\s\S]*?```)/g);
@@ -180,10 +189,19 @@
   }
 
   function saveHistory() {
-    // Hindari menyimpan base64 gambar sangat besar ke state webview (gambar asli sudah disimpan di backend/data/brain)
+    // Hindari menyimpan base64 gambar sangat besar ke state webview (gambar & rekaman asli sudah tersimpan di backend/data/)
     const compact = chatHistory.slice(-40).map((entry) => {
       if (entry.role === 'user' && Array.isArray(entry.images) && entry.images.length > 0) {
         return { ...entry, images: entry.images.map((im) => ({ fileName: im.fileName })) };
+      }
+      if (entry.role === 'assistant' && entry.payload && entry.payload.browser_audit && entry.payload.browser_audit.screenshot_data_url) {
+        return {
+          ...entry,
+          payload: {
+            ...entry.payload,
+            browser_audit: { ...entry.payload.browser_audit, screenshot_data_url: '' },
+          },
+        };
       }
       return entry;
     });
@@ -471,13 +489,22 @@
       const strip = document.createElement('div');
       strip.className = 'response-flag-strip';
       const isCompare = f.engine_mode === 'compare';
+      const isExternal = f.engine_used === 'external_llm';
       const isOllama = f.engine_used === 'hybrid_ollama';
-      const primaryTagCls = isCompare ? 'tag-compare' : isOllama ? 'tag-option2' : 'tag-option1';
+      const primaryTagCls = isCompare
+        ? 'tag-compare'
+        : isExternal
+          ? 'tag-external'
+          : isOllama
+            ? 'tag-option2'
+            : 'tag-option1';
       const primaryLabel = isCompare
         ? 'FLAG: COMPARE (OPSI 1 vs OPSI 2)'
-        : isOllama
-          ? `FLAG: OPSI 2 · OLLAMA (${f.ollama_model})`
-          : 'FLAG: OPSI 1 · CLASSIC LOCAL';
+        : isExternal
+          ? 'FLAG: OPSI 3 · LOCAL/LAN SERVER'
+          : isOllama
+            ? `FLAG: OPSI 2 · OLLAMA (${f.ollama_model})`
+            : 'FLAG: OPSI 1 · CLASSIC LOCAL';
 
       const netLabel = f.online_docs_enabled
         ? f.online_docs_used
@@ -491,6 +518,190 @@
         (f.error_analyzer_hit ? '<span class="resp-flag-tag tag-option1">ERROR ANALYZER</span>' : '') +
         `<span class="resp-flag-tag">${f.latency_ms ?? 0} ms</span>`;
       wrapper.appendChild(strip);
+    }
+
+    const buildWebRefsSection = (refs) => {
+      if (!Array.isArray(refs) || refs.length === 0) {
+        return null;
+      }
+      const details = document.createElement('details');
+      details.className = 'web-refs-box';
+      details.open = true;
+
+      const summary = document.createElement('summary');
+      summary.className = 'web-refs-summary';
+      const scrapedCount = refs.filter((r) => r && r.scraped).length;
+      const scrapedTag = scrapedCount > 0 ? ` · ${scrapedCount} halaman dibaca` : '';
+      summary.textContent = `Referensi Web (${refs.length}${scrapedTag})`;
+      details.appendChild(summary);
+
+      const list = document.createElement('div');
+      list.className = 'web-refs-list';
+      refs.forEach((ref, idx) => {
+        if (!ref || !ref.url) {
+          return;
+        }
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'web-ref-card';
+        card.title = `Buka di browser: ${ref.url}`;
+        card.addEventListener('click', () => {
+          vscode.postMessage({ type: 'openExternalUrl', url: ref.url });
+        });
+
+        const topRow = document.createElement('div');
+        topRow.className = 'web-ref-top';
+        const idxTag = document.createElement('span');
+        idxTag.className = 'web-ref-idx';
+        idxTag.textContent = `[${idx + 1}]`;
+        const domainSpan = document.createElement('span');
+        domainSpan.className = 'web-ref-domain';
+        domainSpan.textContent = ref.domain || ref.source || 'web';
+        topRow.append(idxTag, domainSpan);
+
+        if (ref.scraped) {
+          const badge = document.createElement('span');
+          badge.className = 'web-ref-scraped';
+          badge.textContent = 'Dibaca';
+          topRow.appendChild(badge);
+        }
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'web-ref-title';
+        titleEl.textContent = ref.title || ref.url;
+
+        const snipEl = document.createElement('div');
+        snipEl.className = 'web-ref-snippet';
+        snipEl.textContent = ref.snippet || '';
+
+        card.append(topRow, titleEl, snipEl);
+        list.appendChild(card);
+      });
+
+      details.appendChild(list);
+      return details;
+    };
+
+    const buildAgentStepsSection = (steps) => {
+      if (!Array.isArray(steps) || steps.length === 0) {
+        return null;
+      }
+      const box = document.createElement('details');
+      box.className = 'agent-steps-box';
+      box.open = true;
+
+      const sum = document.createElement('summary');
+      sum.className = 'agent-steps-summary';
+      sum.textContent = `Langkah Agen Lokal (${steps.length} tahap)`;
+      box.appendChild(sum);
+
+      const list = document.createElement('div');
+      list.className = 'agent-steps-list';
+      for (const st of steps) {
+        const row = document.createElement('div');
+        row.className = 'agent-step-row';
+        const dotCls =
+          st.status === 'done'
+            ? 'step-dot-ok'
+            : st.status === 'warning'
+              ? 'step-dot-warn'
+              : 'step-dot-err';
+        const detailTxt = st.summary || st.detail || '';
+        row.innerHTML =
+          `<span class="step-dot ${dotCls}"></span>` +
+          `<div class="step-body">` +
+          `<div class="step-top"><strong>#${st.step} ${escapeHtml(st.title || st.tool || '')}</strong>` +
+          `<span class="step-ms">${st.duration_ms ?? 0} ms</span></div>` +
+          (detailTxt ? `<div class="step-detail">${escapeHtml(detailTxt)}</div>` : '') +
+          `</div>`;
+        list.appendChild(row);
+      }
+      box.appendChild(list);
+      return box;
+    };
+
+    const buildBrowserRecordingCard = (audit, fallbackArtifactPath) => {
+      if (!audit && !fallbackArtifactPath) {
+        return null;
+      }
+      const card = document.createElement('div');
+      card.className = 'recording-card';
+
+      if (audit && audit.ok) {
+        const head = document.createElement('div');
+        head.className = 'recording-head';
+        const cErr = Array.isArray(audit.console_errors) ? audit.console_errors.length : 0;
+        const fReq = Array.isArray(audit.failed_requests) ? audit.failed_requests.length : 0;
+        head.innerHTML =
+          `<span class="recording-title">Browser Recording · ${escapeHtml(audit.browser_name || 'Chrome')}</span>` +
+          `<span class="recording-pills">` +
+          `<span class="rec-pill">HTTP ${escapeHtml(String(audit.http_status || '-'))}</span>` +
+          `<span class="rec-pill ${cErr > 0 ? 'rec-pill-err' : 'rec-pill-ok'}">${cErr} Console Err</span>` +
+          `<span class="rec-pill ${fReq > 0 ? 'rec-pill-err' : 'rec-pill-ok'}">${fReq} Failed Req</span>` +
+          `</span>`;
+        card.appendChild(head);
+
+        if (audit.screenshot_data_url) {
+          const img = document.createElement('img');
+          img.className = 'recording-shot';
+          img.src = audit.screenshot_data_url;
+          img.alt = `Screenshot ${audit.url || ''}`;
+          img.title = 'Klik untuk membuka screenshot penuh';
+          const lastShot = Array.isArray(audit.screenshots) && audit.screenshots.length > 0
+            ? audit.screenshots[audit.screenshots.length - 1]
+            : '';
+          if (lastShot) {
+            img.style.cursor = 'pointer';
+            img.addEventListener('click', () => {
+              vscode.postMessage({ type: 'openLocalPath', filePath: lastShot });
+            });
+          }
+          card.appendChild(img);
+        }
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'recording-actions';
+      const addActionBtn = (label, filePath, reveal = false) => {
+        if (!filePath) {
+          return;
+        }
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'code-btn';
+        b.textContent = label;
+        b.title = filePath;
+        b.addEventListener('click', () => {
+          vscode.postMessage({ type: 'openLocalPath', filePath, reveal });
+        });
+        actions.appendChild(b);
+      };
+
+      if (audit && audit.video_path) {
+        addActionBtn('Buka Video (.webm)', audit.video_path, false);
+      }
+      const artPath = (audit && audit.html_artifact_path) || fallbackArtifactPath || '';
+      if (artPath) {
+        addActionBtn('Buka Laporan HTML', artPath, false);
+      }
+      if (audit && audit.recording_dir) {
+        addActionBtn('Folder Rekaman', audit.recording_dir, true);
+      }
+      if (actions.childElementCount > 0) {
+        card.appendChild(actions);
+        return card;
+      }
+      return null;
+    };
+
+    const stepsEl = buildAgentStepsSection(p.agent_steps);
+    if (stepsEl) {
+      wrapper.appendChild(stepsEl);
+    }
+
+    const recCardEl = buildBrowserRecordingCard(p.browser_audit, p.html_artifact_path);
+    if (recCardEl) {
+      wrapper.appendChild(recCardEl);
     }
 
     // Jika mode COMPARE aktif -> tampilkan 2 panel berdampingan (Opsi 1 vs Opsi 2) dengan latensi masing-masing!
@@ -548,6 +759,20 @@
       stack.appendChild(buildComparePanel(p.comparison.option1_classic, 'tag-option1'));
       stack.appendChild(buildComparePanel(p.comparison.option2_ollama, 'tag-option2'));
       wrapper.appendChild(stack);
+      const cmpProposals = Array.isArray(p.proposals) && p.proposals.length > 0
+        ? p.proposals
+        : p.proposal && p.proposal.id
+          ? [p.proposal]
+          : [];
+      for (const propItem of cmpProposals) {
+        if (propItem && propItem.id) {
+          wrapper.appendChild(buildFileChangeCard(propItem, propItem.proposedContent || p.code || ''));
+        }
+      }
+      const cmpRefs = buildWebRefsSection(p.web_references);
+      if (cmpRefs) {
+        wrapper.appendChild(cmpRefs);
+      }
       chatContainer.appendChild(wrapper);
       return;
     }
@@ -557,9 +782,23 @@
     bodyDiv.innerHTML = renderSimpleMarkdown(p.answer || '');
     wrapper.appendChild(bodyDiv);
 
-    // Jika ada Proposal Perubahan File (NEW / MODIFIED) -> tampilkan Kartu Diff + Accept/Reject!
-    if (p.proposal && p.proposal.id) {
-      wrapper.appendChild(buildFileChangeCard(p.proposal, p.code || ''));
+    const singleRefs = buildWebRefsSection(p.web_references);
+    if (singleRefs) {
+      wrapper.appendChild(singleRefs);
+    }
+
+    // Jika ada 1 atau banyak Proposal Perubahan File (NEW / MODIFIED) -> tampilkan Kartu Diff + Accept/Reject!
+    const allProposals = Array.isArray(p.proposals) && p.proposals.length > 0
+      ? p.proposals
+      : p.proposal && p.proposal.id
+        ? [p.proposal]
+        : [];
+    if (allProposals.length > 0) {
+      for (const propItem of allProposals) {
+        if (propItem && propItem.id) {
+          wrapper.appendChild(buildFileChangeCard(propItem, propItem.proposedContent || p.code || ''));
+        }
+      }
     } else if (p.code && p.code.trim()) {
       // Fallback blok kode biasa (bila tidak ada proposal)
       const codeLang = p.code_language || 'plaintext';
@@ -662,8 +901,32 @@
   // ------------------------------------------------------------------
   // @ Mention Autocomplete, File Attachments, & Image Upload/Paste/Drop
   // ------------------------------------------------------------------
+  function getSnippetLangBadge(sn) {
+    const ext = (sn.fileName || '').split('.').pop().toLowerCase();
+    const map = {
+      py: 'PY',
+      dart: 'DART',
+      kt: 'KT',
+      kts: 'KT',
+      html: 'HTML',
+      htm: 'HTML',
+      css: 'CSS',
+      js: 'JS',
+      ts: 'TS',
+      tsx: 'TSX',
+      jsx: 'JSX',
+      json: 'JSON',
+      go: 'GO',
+      rs: 'RS',
+      java: 'JAVA',
+      yaml: 'YAML',
+      yml: 'YAML',
+    };
+    return map[ext] || (sn.languageId || 'CODE').slice(0, 4).toUpperCase();
+  }
+
   function renderAttachedStrip() {
-    if (attachedFiles.length === 0 && attachedImages.length === 0) {
+    if (attachedFiles.length === 0 && attachedImages.length === 0 && attachedSnippets.length === 0) {
       attachedStrip.classList.add('hidden');
       attachedStrip.innerHTML = '';
       return;
@@ -671,6 +934,46 @@
 
     attachedStrip.classList.remove('hidden');
     attachedStrip.innerHTML = '';
+
+    for (const sn of attachedSnippets) {
+      const chip = document.createElement('span');
+      chip.className = 'attached-snippet-chip';
+      const lineRange = sn.endLine > sn.startLine ? `#L${sn.startLine}-${sn.endLine}` : `#L${sn.startLine}`;
+      const preview = String(sn.content || '').slice(0, 240);
+      chip.title = `${sn.relativePath || sn.fileName}${lineRange}\n\n${preview}`;
+
+      const badge = document.createElement('span');
+      badge.className = 'snippet-lang-badge';
+      badge.textContent = getSnippetLangBadge(sn);
+
+      const jumpBtn = document.createElement('button');
+      jumpBtn.type = 'button';
+      jumpBtn.className = 'snippet-jump-btn';
+      jumpBtn.innerHTML =
+        `<span class="snippet-fname">${escapeHtml(sn.fileName)}</span>` +
+        `<span class="snippet-lines">${escapeHtml(lineRange)}</span>`;
+      jumpBtn.addEventListener('click', () => {
+        vscode.postMessage({
+          type: 'openSnippetLocation',
+          filePath: sn.filePath,
+          startLine: sn.startLine,
+          endLine: sn.endLine,
+        });
+      });
+
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'attached-remove';
+      rm.textContent = '×';
+      rm.title = `Hapus potongan ${sn.fileName}${lineRange}`;
+      rm.addEventListener('click', () => {
+        attachedSnippets = attachedSnippets.filter((item) => item.id !== sn.id);
+        renderAttachedStrip();
+      });
+
+      chip.append(badge, jumpBtn, rm);
+      attachedStrip.appendChild(chip);
+    }
 
     for (const f of attachedFiles) {
       const chip = document.createElement('span');
@@ -719,6 +1022,21 @@
       chip.append(thumb, label, rm);
       attachedStrip.appendChild(chip);
     });
+  }
+
+  function addAttachedSnippet(sn) {
+    if (!sn || !sn.content) {
+      return;
+    }
+    const id = sn.id || `${sn.filePath || sn.fileName}:${sn.startLine}-${sn.endLine}`;
+    const existingIdx = attachedSnippets.findIndex((item) => item.id === id);
+    const normalized = { ...sn, id };
+    if (existingIdx >= 0) {
+      attachedSnippets[existingIdx] = normalized;
+    } else if (attachedSnippets.length < 4) {
+      attachedSnippets.push(normalized);
+    }
+    renderAttachedStrip();
   }
 
   function addAttachedImage(imgObj) {
@@ -876,13 +1194,15 @@
 
   function sendQuestion(raw) {
     const text = (raw !== undefined ? raw : questionInput.value).trim();
-    if (!text && attachedImages.length === 0) {
+    if (!text && attachedImages.length === 0 && attachedSnippets.length === 0) {
       return;
     }
     const pathsToSend = attachedFiles.map((f) => f.filePath);
     const imagesToSend = attachedImages.slice();
+    const snippetsToSend = attachedSnippets.slice();
     questionInput.value = '';
     attachedFiles = [];
+    attachedSnippets = [];
     attachedImages = [];
     renderAttachedStrip();
     closeMentionPopup();
@@ -892,6 +1212,7 @@
       text,
       attachedPaths: pathsToSend,
       images: imagesToSend,
+      selectedSnippets: snippetsToSend,
     });
   }
 
@@ -936,6 +1257,12 @@
           triggerMentionAtInput();
         } else if (action === 'browseOs') {
           vscode.postMessage({ type: 'browseOsFolder' });
+        } else if (action === 'runBrowserAgent') {
+          vscode.postMessage({ type: 'runBrowserAgent' });
+        } else if (action === 'runCodingAgent') {
+          vscode.postMessage({ type: 'runCodingAgent' });
+        } else if (action === 'viewBrowserRecordings') {
+          vscode.postMessage({ type: 'viewBrowserRecordings' });
         } else if (action === 'teachBot') {
           vscode.postMessage({ type: 'teachSomething' });
         }
@@ -1098,12 +1425,24 @@
   btnClear.addEventListener('click', () => {
     chatHistory = [];
     attachedFiles = [];
+    attachedSnippets = [];
     attachedImages = [];
     renderAttachedStrip();
     saveHistory();
     chatContainer.innerHTML = initialEmptyHtml;
     bindStarterButtons();
     vscode.postMessage({ type: 'newSession' });
+  });
+
+  chatContainer.addEventListener('click', (e) => {
+    const link = e.target && e.target.closest ? e.target.closest('a.ext-link') : null;
+    if (link) {
+      e.preventDefault();
+      const url = link.getAttribute('data-url');
+      if (url) {
+        vscode.postMessage({ type: 'openExternalUrl', url });
+      }
+    }
   });
 
   bindStarterButtons();
@@ -1139,12 +1478,23 @@
       btnEngineFlag.className =
         mode === 'compare'
           ? 'flag-pill flag-compare'
-          : mode === 'hybrid_llm'
-            ? 'flag-pill flag-ollama'
-            : 'flag-pill flag-classic';
+          : mode === 'external_llm'
+            ? 'flag-pill flag-external'
+            : mode === 'hybrid_llm'
+              ? 'flag-pill flag-ollama'
+              : 'flag-pill flag-classic';
       btnEngineFlag.textContent =
-        mode === 'compare' ? 'Compare' : mode === 'hybrid_llm' ? 'Ollama' : 'Classic';
-      btnEngineFlag.title = `Engine Flag: ${mode} (model Ollama: ${activeModel}) | klik untuk ubah`;
+        mode === 'compare'
+          ? 'Compare'
+          : mode === 'external_llm'
+            ? 'Local/LAN'
+            : mode === 'hybrid_llm'
+              ? 'Ollama'
+              : 'Classic';
+      btnEngineFlag.title =
+        mode === 'external_llm'
+          ? `Engine Flag: Local/LAN Server (${msg.externalLlmUrl || 'auto-detect'}) | klik untuk ubah`
+          : `Engine Flag: ${mode} (model Ollama: ${activeModel}) | klik untuk ubah`;
 
       const showModelPill = mode === 'hybrid_llm' || mode === 'compare';
       btnModelPicker.classList.toggle('hidden', !showModelPill);
@@ -1154,10 +1504,10 @@
 
       const isOnline = Boolean(msg.onlineDocsEnabled);
       btnOnlineFlag.className = isOnline ? 'flag-pill flag-online' : 'flag-pill flag-offline';
-      btnOnlineFlag.textContent = isOnline ? 'Online Docs' : 'Offline';
+      btnOnlineFlag.textContent = isOnline ? 'Web Search' : 'Offline';
       btnOnlineFlag.title = isOnline
-        ? 'Online Docs AKTIF (pub.dev, StackOverflow, docs resmi) | klik untuk kembali ke Offline murni'
-        : 'Offline murni | klik untuk aktifkan pencarian dokumentasi resmi online';
+        ? 'Web Search & Scraper AKTIF (Web, Wikipedia, pub.dev, StackOverflow + cache 24 jam) | klik untuk Offline murni'
+        : 'Offline murni | klik untuk aktifkan Web Search & Scraping referensi web';
       return;
     }
 
@@ -1180,6 +1530,12 @@
       for (const im of msg.images) {
         addAttachedImage(im);
       }
+      questionInput.focus();
+      return;
+    }
+
+    if (msg.type === 'snippetAttached' && msg.snippet) {
+      addAttachedSnippet(msg.snippet);
       questionInput.focus();
       return;
     }
