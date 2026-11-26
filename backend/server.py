@@ -27,6 +27,8 @@ from flask import Flask, jsonify, request
 from flask_cors import CORS
 from jinja2 import TemplateNotFound
 
+from accuracy import ConfidenceCalibrator, EvidenceGrounder, HybridRetriever
+from brain import BrainProviderRegistry, FromScratchProvider
 from brain_manager import BrainManager
 from browser_agent import (
     LocalBrowserAgent,
@@ -38,6 +40,7 @@ from coding_agent import AutonomousCodingAgent, detect_agent_task
 from db_manager import IndexDatabase
 from doc_indexer import DocIndexer
 from error_analyzer import MobileErrorAnalyzer
+from eval import EvaluationRunner, RegressionGate
 from file_creator import detect_create_files_request
 from structure_scaffolder import detect_structure_or_folder_request
 from file_inspector import (
@@ -48,7 +51,17 @@ from file_inspector import (
 )
 from image_analyzer import LocalImageAnalyzer
 from knowledge_base import KnowledgeBase
+from learning import (
+    ActiveLearner,
+    CandidateExtractor,
+    FeedbackManager,
+    InteractionLogDB,
+    LearningScheduler,
+    PromotionGate,
+    SelfLearner,
+)
 from local_llm_client import LocalOllamaClient, is_casual_conversation
+from local_utilities import try_answer_local_utility
 from nlp_engine import NLPEngine
 from online_docs import OnlineDocsFetcher
 from os_navigator import OSNavigator
@@ -58,6 +71,7 @@ from sdk_scanner import SDKScanner
 from system_profiler import SystemProfiler
 from task_executor import TaskExecutor
 from template_engine import TemplateEngine
+from verification import CodeVerifier, FactVerifier
 from version_tracker import VersionTracker
 
 
@@ -121,6 +135,68 @@ def create_app(
     browser_agent = LocalBrowserAgent(effective_data_dir)
     coding_agent = AutonomousCodingAgent(executor, error_analyzer, effective_data_dir)
 
+    # Accuracy Engine + Verification Layer + True Self-Learning Loop + BrainProvider Registry
+    hybrid_retriever = HybridRetriever(kb, db)
+    evidence_grounder = EvidenceGrounder(templates)
+    calibrator = ConfidenceCalibrator(state_path=effective_data_dir / "calibration.json")
+    code_verifier = CodeVerifier(timeout_seconds=8)
+    fact_verifier = FactVerifier(db)
+    from_scratch_provider = FromScratchProvider(
+        grounder=evidence_grounder,
+        calibrator=calibrator,
+        code_verifier=code_verifier,
+        fact_verifier=fact_verifier,
+    )
+    brain_registry = BrainProviderRegistry(
+        from_scratch_provider=from_scratch_provider,
+        config_path=effective_data_dir / "brain_mode.json",
+    )
+    golden_set_path = BASE_DIR / "eval" / "golden_set.json"
+    eval_runner = EvaluationRunner(
+        retriever=hybrid_retriever,
+        grounder=evidence_grounder,
+        calibrator=calibrator,
+        code_verifier=code_verifier,
+        golden_set_path=golden_set_path,
+    )
+    regression_gate = RegressionGate(
+        kb=kb,
+        db=db,
+        templates=templates,
+        calibrator=calibrator,
+        code_verifier=code_verifier,
+        golden_set_path=golden_set_path,
+    )
+    learning_db = InteractionLogDB(effective_data_dir / "learning.db")
+    candidate_extractor = CandidateExtractor()
+    promotion_gate = PromotionGate(
+        kb=kb,
+        code_verifier=code_verifier,
+        fact_verifier=fact_verifier,
+        regression_gate=regression_gate,
+    )
+    self_learner = SelfLearner(
+        kb=kb,
+        nlp=nlp,
+        retriever=hybrid_retriever,
+        log_db=learning_db,
+        promotion_gate=promotion_gate,
+    )
+    feedback_manager = FeedbackManager(
+        log_db=learning_db,
+        extractor=candidate_extractor,
+        code_verifier=code_verifier,
+        learner=self_learner,
+    )
+    active_learner = ActiveLearner(learning_db)
+    learning_scheduler = LearningScheduler(
+        kb=kb,
+        log_db=learning_db,
+        learner=self_learner,
+        eval_runner=eval_runner,
+        active_learner=active_learner,
+    )
+
     # Simpan referensi komponen pada app.extensions agar dapat diakses saat testing
     app.extensions["ula"] = {
         "kb": kb,
@@ -142,6 +218,22 @@ def create_app(
         "pkg_scanner": pkg_scanner,
         "version_tracker": version_tracker,
         "executor": executor,
+        "hybrid_retriever": hybrid_retriever,
+        "evidence_grounder": evidence_grounder,
+        "calibrator": calibrator,
+        "code_verifier": code_verifier,
+        "fact_verifier": fact_verifier,
+        "from_scratch_provider": from_scratch_provider,
+        "brain_registry": brain_registry,
+        "eval_runner": eval_runner,
+        "regression_gate": regression_gate,
+        "learning_db": learning_db,
+        "candidate_extractor": candidate_extractor,
+        "promotion_gate": promotion_gate,
+        "self_learner": self_learner,
+        "feedback_manager": feedback_manager,
+        "active_learner": active_learner,
+        "learning_scheduler": learning_scheduler,
     }
 
     atexit.register(doc_indexer.stop_watching)
@@ -325,7 +417,7 @@ def create_app(
         req_started = time.monotonic()
         norm_mode = (
             engine_mode
-            if engine_mode in ("classic", "hybrid_llm", "external_llm", "compare")
+            if engine_mode in ("auto", "classic", "hybrid_llm", "external_llm", "compare")
             else "classic"
         )
         sid = brain.sanitize_session_id(session_id)
@@ -557,6 +649,7 @@ def create_app(
                             source_name=f"RefProject:{resolved.name}",
                         )
                         doc_indexer.rebuild_search_index()
+                        hybrid_retriever.rebuild()
                         if scan_res["symbols_indexed"] > 0:
                             md += (
                                 f"\n\n**Otomatis Di-Index ke Pengetahuan Lokal:** "
@@ -777,6 +870,7 @@ def create_app(
                     "image_analysis", "inspect_file", "casual_chat", "os_navigation",
                     "system_info", "create_files", "create_structure",
                     "browser_audit", "browser_recordings", "coding_agent",
+                    "local_math", "local_utility",
                 )
                 or (resp_intent_early == "explain_selection" and not wants_explicit_web)
                 or is_casual_conversation(message)
@@ -865,13 +959,26 @@ def create_app(
 
             classic_latency_ms = int((time.monotonic() - req_started) * 1000)
 
-            # 3. OPSI 2 (Ollama Lokal) / OPSI 3 (Local/LAN OpenAI-Compat) / COMPARE MODE
+            # 3. AUTO SMART AI / OPSI 2 (Ollama Lokal) / OPSI 3 (Local/LAN) / COMPARE MODE
             engine_used = "classic_local"
             comparison_obj: dict[str, Any] | None = None
 
-            if norm_mode in ("hybrid_llm", "external_llm", "compare"):
+            # Mode `auto`: tool deterministik (< 50 ms) selesai instan; untuk coding kustom (Flutter/Web/API),
+            # debugging, refactor, atau pertanyaan bebas -> otomatis eskalasi ke Local Ollama AI!
+            _AUTO_FAST_INTENTS = {
+                "local_math", "local_utility", "casual_chat", "os_navigation", "system_info",
+                "create_files", "create_structure", "browser_recordings", "inspect_file", "browser_audit",
+            }
+            resp_intent = resp_dict.get("analysis", {}).get("intent") or ""
+            auto_should_call_llm = (
+                norm_mode == "auto"
+                and brain_registry.mode == "local_llm"
+                and resp_intent not in _AUTO_FAST_INTENTS
+                and resp_dict.get("_provider_mode") != "local_llm"
+            )
+
+            if norm_mode in ("hybrid_llm", "external_llm", "compare") or auto_should_call_llm:
                 rag_parts: list[str] = []
-                resp_intent = resp_dict.get("analysis", {}).get("intent") or ""
                 is_file_inspect = resp_intent == "inspect_file"
                 is_image_read = resp_intent == "image_analysis"
                 is_cpu_tier = int(hw_inference_profile.get("num_ctx", 2048)) < 4096
@@ -959,6 +1066,7 @@ def create_app(
                         rag_context="\n\n".join(rag_parts),
                         history=[] if is_file_inspect else session_mem.get("recent_messages", []),
                         max_tokens=max(eff_predict, 768),
+                        language_hint=resp_dict.get("analysis", {}).get("language") or analysis.language,
                     )
                 else:
                     llm_res = ollama_client.generate(
@@ -970,6 +1078,7 @@ def create_app(
                         num_ctx=int(hw_inference_profile.get("num_ctx", 2048)),
                         num_predict=eff_predict,
                         images_base64=raw_images_b64,
+                        language_hint=resp_dict.get("analysis", {}).get("language") or analysis.language,
                     )
 
                 if norm_mode == "compare":
@@ -1000,9 +1109,13 @@ def create_app(
                     resp_dict["needs_clarification"] = False
                     resp_dict["comparison"] = comparison_obj
                 else:
-                    # Mode hybrid_llm / external_llm: gunakan hasil LLM bila tersedia; fallback jujur ke Classic bila mati
+                    # Mode auto / hybrid_llm / external_llm: gunakan hasil LLM bila tersedia; fallback jujur ke Classic bila mati
                     if llm_res.get("ok"):
-                        engine_used = "external_llm" if norm_mode == "external_llm" else "hybrid_ollama"
+                        engine_used = (
+                            "external_llm"
+                            if norm_mode == "external_llm"
+                            else ("auto_ollama" if norm_mode == "auto" else "hybrid_ollama")
+                        )
                         used_model_name = llm_res.get("model") or external_llm_model or ollama_model
                         resp_dict["status"] = "ok"
                         resp_dict["needs_clarification"] = False
@@ -1059,9 +1172,13 @@ def create_app(
                 resp_dict.pop("_agent_rag", None)
 
             total_latency_ms = int((time.monotonic() - req_started) * 1000)
+            provider_mode_used = resp_dict.pop("_provider_mode", brain_registry.mode)
+            if engine_used == "classic_local" and provider_mode_used == "local_llm":
+                engine_used = "local_llm_provider"
             resp_dict["flags"] = {
                 "engine_mode": norm_mode,
                 "engine_used": engine_used,
+                "brain_mode": brain_registry.mode,
                 "online_docs_enabled": bool(online_docs_enabled),
                 "online_docs_used": online_used,
                 "error_analyzer_hit": bool(error_hit),
@@ -1069,6 +1186,37 @@ def create_app(
                 "classic_latency_ms": classic_latency_ms,
                 "latency_ms": total_latency_ms,
             }
+            resp_dict["brain_mode"] = brain_registry.mode
+            resp_dict.setdefault("abstained", bool(resp_dict.get("needs_clarification")))
+            resp_dict.setdefault(
+                "verified_status",
+                "abstained" if resp_dict.get("abstained") else "verified",
+            )
+            resp_dict.setdefault(
+                "confidence",
+                round(float(resp_dict.get("analysis", {}).get("best_score", 0.95)), 4),
+            )
+            resp_dict.setdefault("verification", {})
+
+            # Catat interaksi ke SQLite Interaction Log (Bagian 3.1)
+            an_meta = resp_dict.get("analysis") or {}
+            ver_info = resp_dict.get("version_info") or {}
+            inter_id = learning_db.log_interaction(
+                session_id=sid,
+                query=safe_message_for_memory or f"[{len(saved_images)} gambar]",
+                language=str(an_meta.get("language") or "general"),
+                intent=str(an_meta.get("intent") or "general_qa"),
+                topic=str(an_meta.get("topic") or "general"),
+                retrieved_sources=resp_dict.get("sources") or [],
+                answer=str(resp_dict.get("answer") or ""),
+                code=str(resp_dict.get("code") or ""),
+                confidence=float(resp_dict.get("confidence", 0.0)),
+                abstained=bool(resp_dict.get("abstained", False)),
+                verified_status=str(resp_dict.get("verified_status") or "unverified"),
+                sdk_version=str(ver_info.get("installed_sdk_version") or ""),
+                brain_mode=brain_registry.mode,
+            )
+            resp_dict["interaction_id"] = inter_id
 
             updated_sess = brain.record_turn(
                 session_id=sid,
@@ -1093,6 +1241,42 @@ def create_app(
                 "threshold_mb": c_stats["threshold_mb"],
             }
             return resp_dict
+
+        # Jalur Utilitas Deterministik Instan (< 1 ms): Matematika ("5 + 6 berapa ?"), Persen, Konversi Unit, Waktu Lokal
+        if not saved_images and not primary_attached and not selected_snippets:
+            util_hit = try_answer_local_utility(message)
+            if util_hit is not None:
+                return _finalize_and_record(
+                    {
+                        "status": "ok",
+                        "needs_clarification": False,
+                        "can_learn": False,
+                        "answer": util_hit["answer"],
+                        "code": "",
+                        "code_language": "plaintext",
+                        "proposed_change": None,
+                        "sources": [
+                            {
+                                "type": "local_utility",
+                                "label": util_hit["source_label"],
+                                "sdk_version": None,
+                                "score": 1.0,
+                            }
+                        ],
+                        "deprecated_warnings": [],
+                        "version_info": {"installed_sdk_version": None, "compatible": True},
+                        "analysis": {
+                            "language": "general",
+                            "language_confidence": 1.0,
+                            "language_source": "local_utility",
+                            "intent": util_hit["intent"],
+                            "intent_confidence": 1.0,
+                            "topic": "utility",
+                            "extracted_vars": {},
+                            "best_score": 1.0,
+                        },
+                    }
+                )
 
         # Jalur percakapan santai / sapaan / cek kemampuan (tidak perlu mencari StackOverflow acak!)
         if not saved_images and not primary_attached and is_casual_conversation(message):
@@ -1676,41 +1860,45 @@ def create_app(
                 }
             )
 
-        # Sumber 1: Knowledge Base lokal (manual + self-learned)
-        kb_matches = kb.search(
+        # Jalur Utama Accuracy Engine (Bagian 1, 2, 5): Hybrid Retrieval -> Grounding/Abstain -> Verification
+        stored_versions_all = version_tracker.get_stored_versions()
+        active_sdk_map = {
+            lang_k: str(v.get("version") or "")
+            for lang_k, v in stored_versions_all.items()
+            if v.get("version")
+        }
+        detected_sdk_version = active_sdk_map.get(analysis.language)
+
+        evidence_list = hybrid_retriever.retrieve(
             query=effective_query or message,
             language=analysis.language,
             intent=analysis.intent,
-            top_k=3,
+            active_sdk_versions=active_sdk_map,
+            top_k=5,
         )
-        top_kb = kb_matches[0] if kb_matches else None
 
-        # Sumber 2: Indeks SDK & Dokumentasi lokal hasil Local Knowledge Sync
-        sdk_symbols = doc_indexer.search_symbols(
+        # Pilih BrainProvider aktif: default `FromScratchProvider` (0 pre-trained, 0 jaringan AI);
+        # `LocalLLMProvider` hanya aktif bila user opt-in `brain.mode = "local_llm"`.
+        use_legacy_llm_branch = norm_mode in ("hybrid_llm", "external_llm", "compare")
+        provider = from_scratch_provider if use_legacy_llm_branch else brain_registry.get_active_provider()
+        merged_vars = {**analysis.extracted_vars, **(extra_vars or {})}
+        brain_ans = provider.answer(
             query=effective_query or message,
-            language=analysis.language,
-            top_k=4,
+            context={
+                "language": analysis.language,
+                "intent": analysis.intent,
+                "extracted_vars": merged_vars,
+                "active_sdk_version": detected_sdk_version or "",
+                "history": session_mem.get("recent_messages", []),
+                "num_ctx": int(hw_inference_profile.get("num_ctx", 2048)),
+                "num_predict": int(hw_inference_profile.get("num_predict", 512)),
+                "images_base64": raw_images_b64,
+            },
+            evidence=evidence_list,
         )
-        local_docs = doc_indexer.search_documents(
-            query=effective_query or message,
-            language=analysis.language,
-            top_k=2,
-        )
-        top_sym = sdk_symbols[0] if sdk_symbols else None
-        top_doc = local_docs[0] if local_docs else None
 
-        # Cek skor relevansi terbaik dari kedua sumber
-        kb_score = top_kb.score if (top_kb and top_kb.content_score >= 0.25) else 0.0
-        sym_score = top_sym["score"] if top_sym else 0.0
-        doc_score = top_doc["score"] if top_doc else 0.0
-        best_overall = max(kb_score, sym_score, doc_score)
-
-        # Cek versi SDK terinstall untuk bahasa terdeteksi
-        stored_ver = version_tracker.get_stored_versions().get(analysis.language)
-        detected_sdk_version = stored_ver["version"] if stored_ver else None
-
-        # Kasus 1: Confidence terlalu rendah -> minta klarifikasi & tawarkan mode belajar (/learn)
-        if best_overall < 0.34:
+        # Kasus 1: ABSTAIN — bukti tidak cukup atau confidence di bawah ambang (jangan pernah mengarang!)
+        if brain_ans.abstained:
             index_stats = db.get_stats()
             hint_sync = ""
             if index_stats["symbols_count"] == 0:
@@ -1719,28 +1907,26 @@ def create_app(
                     "**Universal Assistant: Sync Knowledge** agar asisten dapat mencari "
                     "API dan dokumentasi langsung dari SDK di komputer Anda."
                 )
-
             return _finalize_and_record(
                 {
                     "status": "needs_clarification",
                     "needs_clarification": True,
+                    "abstained": True,
                     "can_learn": True,
-                    "answer": (
-                        "Maaf, saya belum cukup yakin menemukan jawaban yang tepat dari "
-                        "Knowledge Base lokal maupun indeks SDK lokal untuk pertanyaan tersebut.\n\n"
-                        "Coba perjelas bahasa pemrograman atau nama API/topiknya, atau ajari saya "
-                        "menggunakan fitur **Teach Me Something** (`/learn`) agar saya langsung "
-                        f"ingat untuk sesi berikutnya.{hint_sync}"
-                    ),
+                    "verified_status": "abstained",
+                    "confidence": brain_ans.confidence,
+                    "answer": f"{brain_ans.text}{hint_sync}",
                     "code": "",
-                    "code_language": analysis.language if analysis.language != "unknown" else "plaintext",
+                    "code_language": brain_ans.code_language,
                     "proposed_change": None,
                     "sources": [],
                     "deprecated_warnings": [],
+                    "verification": brain_ans.verification,
                     "version_info": {
                         "installed_sdk_version": detected_sdk_version,
                         "compatible": True,
                     },
+                    "_provider_mode": brain_ans.provider_mode,
                     "analysis": {
                         "language": analysis.language,
                         "language_confidence": analysis.language_confidence,
@@ -1748,178 +1934,32 @@ def create_app(
                         "intent": analysis.intent,
                         "intent_confidence": analysis.intent_confidence,
                         "topic": analysis.topic,
-                        "best_score": round(best_overall, 4),
+                        "extracted_vars": analysis.extracted_vars,
+                        "best_score": round(brain_ans.raw_score, 4),
                     },
                 }
             )
 
-        # Kasus 2: Pilih sumber utama (simbol SDK menang bila user menanyakan simbol API spesifik!)
-        use_sdk_primary = (
-            top_sym is not None
-            and (sym_score >= kb_score + 0.05 or (sym_score >= 0.60 and kb_score < 0.65))
-        )
-        use_doc_primary = (
-            not use_sdk_primary
-            and top_doc is not None
-            and doc_score > kb_score + 0.12
-            and doc_score >= 0.45
-        )
-
-        answer_parts: list[str] = []
-        code_output = ""
-        code_language = analysis.language if analysis.language != "unknown" else "plaintext"
-        sources: list[dict[str, Any]] = []
-        deprecated_warnings: list[dict[str, Any]] = []
+        # Kasus 2: Jawaban Terverifikasi / Grounded pada bukti terindeks
+        primary_ev = evidence_list[0] if evidence_list else None
         version_info: dict[str, Any] = {
             "installed_sdk_version": detected_sdk_version,
-            "compatible": True,
+            "compatible": not bool(primary_ev and primary_ev.version_stale),
         }
-
-        if use_sdk_primary and top_sym is not None:
-            sym_lang = top_sym["language"]
-            code_language = sym_lang
-            sdk_ver_label = f" {top_sym['sdk_version']}" if top_sym.get("sdk_version") else ""
-            source_text = f"{top_sym['source_name']}{sdk_ver_label} - {top_sym['file_path']} (baris {top_sym['line_number']})"
-
-            answer_parts.append(
-                f"Ditemukan API lokal **`{top_sym['symbol_name']}`** ({top_sym['kind']}) "
-                f"di **{top_sym['source_name']}{sdk_ver_label}**."
+        if primary_ev and primary_ev.min_sdk_version:
+            compat = version_tracker.check_version_compatibility(
+                primary_ev.language, primary_ev.min_sdk_version
             )
-            if top_sym.get("doc_comment"):
-                answer_parts.append(f"\nDokumentasi SDK:\n{top_sym['doc_comment']}")
-
-            if top_sym.get("deprecated"):
-                replacement = top_sym.get("deprecated_replacement") or "Periksa CHANGELOG SDK untuk pengganti terbaru."
-                deprecated_warnings.append(
-                    {
-                        "symbol": top_sym["symbol_name"],
-                        "replacement": replacement,
-                        "source": source_text,
-                    }
-                )
-                answer_parts.append(
-                    f"\n⚠️ **Peringatan Deprecated**: `{top_sym['symbol_name']}` ditandai deprecated. Saran: {replacement}"
-                )
-
-            code_output = top_sym.get("signature", "")
-            # Jika ada contoh kode dari dokumen lokal yang relevan, tampilkan juga
-            if top_doc and top_doc.get("code_examples"):
-                code_output = top_doc["code_examples"][0].get("code", code_output)
-                if top_doc["code_examples"][0].get("language"):
-                    code_language = top_doc["code_examples"][0]["language"]
-
-            sources.append(
-                {
-                    "type": "sdk_symbol",
-                    "label": f"Sumber: {source_text}",
-                    "sdk_version": top_sym.get("sdk_version") or detected_sdk_version,
-                    "score": top_sym["score"],
-                }
-            )
-
-        elif use_doc_primary and top_doc is not None:
-            code_language = top_doc["language"] if top_doc["language"] != "general" else code_language
-            sdk_ver_label = f" {top_doc['sdk_version']}" if top_doc.get("sdk_version") else ""
-            source_text = f"{top_doc['source_name']}{sdk_ver_label} - {top_doc['file_path']}"
-
-            answer_parts.append(f"Dari dokumentasi lokal **{top_doc['title']}**:\n\n{top_doc['excerpt']}")
-            if top_doc.get("code_examples"):
-                code_output = top_doc["code_examples"][0].get("code", "")
-                if top_doc["code_examples"][0].get("language"):
-                    code_language = top_doc["code_examples"][0]["language"]
-
-            sources.append(
-                {
-                    "type": "local_doc",
-                    "label": f"Sumber: {source_text}",
-                    "sdk_version": top_doc.get("sdk_version") or detected_sdk_version,
-                    "score": top_doc["score"],
-                }
-            )
-
-        elif top_kb is not None:
-            entry = top_kb.entry
-            entry_lang = entry.get("language", analysis.language)
-            code_language = entry_lang if entry_lang != "unknown" else "plaintext"
-            answer_parts.append(entry.get("answer", ""))
-
-            # Cek kesesuaian min_sdk_version terhadap SDK yang terinstall
-            min_ver = entry.get("min_sdk_version", "")
-            if min_ver:
-                compat = version_tracker.check_version_compatibility(entry_lang, min_ver)
-                version_info = {
-                    "installed_sdk_version": compat["installed_version"],
-                    "min_sdk_version": min_ver,
-                    "compatible": compat["compatible"],
-                }
-                if not compat["compatible"]:
-                    answer_parts.append(
-                        f"\n⚠️ Catatan Versi: Contoh ini membutuhkan minimal {entry_lang} "
-                        f"`{min_ver}`, sedangkan versi terdeteksi adalah `{compat['installed_version']}`."
-                    )
-
-            # Render template Jinja2 jika entry memiliki `code_template`
-            tmpl_name = entry.get("code_template", "").strip()
-            merged_vars = {**analysis.extracted_vars, **(extra_vars or {})}
-            template_source_note = ""
-            if tmpl_name:
-                try:
-                    rendered = templates.render(
-                        tmpl_name, variables=merged_vars, language=entry_lang
-                    )
-                    code_output = rendered["code"]
-                    template_source_note = f", template: {rendered['template_path']}"
-                except TemplateNotFound:
-                    code_output = entry.get("code_snippet", "")
-            else:
-                code_output = entry.get("code_snippet", "")
-
-            kb_source = entry.get("source", "Knowledge Base Lokal")
-            sources.append(
-                {
-                    "type": "knowledge_base",
-                    "label": f"Sumber: {kb_source} (ID: {entry['id']}{template_source_note})",
-                    "sdk_version": detected_sdk_version or min_ver or None,
-                    "score": top_kb.score,
-                }
-            )
-
-            # Lampirkan referensi simbol SDK lokal terkait bila ditemukan (dual-source fusion!)
-            if top_sym and top_sym["score"] >= 0.25:
-                sdk_ver_label = f" {top_sym['sdk_version']}" if top_sym.get("sdk_version") else ""
-                rel_src = f"{top_sym['source_name']}{sdk_ver_label} - {top_sym['file_path']}"
-                sources.append(
-                    {
-                        "type": "sdk_symbol",
-                        "label": f"Referensi SDK Terkait: {top_sym['symbol_name']} ({rel_src})",
-                        "sdk_version": top_sym.get("sdk_version"),
-                        "score": top_sym["score"],
-                    }
-                )
-                if top_sym.get("deprecated"):
-                    deprecated_warnings.append(
-                        {
-                            "symbol": top_sym["symbol_name"],
-                            "replacement": top_sym.get("deprecated_replacement") or "Lihat dokumentasi SDK terbaru.",
-                            "source": rel_src,
-                        }
-                    )
-
-        # Kumpulkan simbol deprecated tambahan dari hasil pencarian SDK bila relevan
-        for sym in sdk_symbols[1:]:
-            if sym.get("deprecated") and sym["score"] >= 0.45:
-                deprecated_warnings.append(
-                    {
-                        "symbol": sym["symbol_name"],
-                        "replacement": sym.get("deprecated_replacement") or "Cek CHANGELOG SDK.",
-                        "source": f"{sym['source_name']} - {sym['file_path']}",
-                    }
-                )
+            version_info = {
+                "installed_sdk_version": compat["installed_version"],
+                "min_sdk_version": primary_ev.min_sdk_version,
+                "compatible": compat["compatible"] and not primary_ev.version_stale,
+            }
 
         proposed_change = _build_proposed_change(
             message=message,
-            code=code_output,
-            code_language=code_language,
+            code=brain_ans.code,
+            code_language=brain_ans.code_language,
             extracted_vars=analysis.extracted_vars,
             context=effective_context,
             primary_attached=primary_attached,
@@ -1929,14 +1969,19 @@ def create_app(
             {
                 "status": "ok",
                 "needs_clarification": False,
+                "abstained": False,
                 "can_learn": False,
-                "answer": "\n".join(part for part in answer_parts if part).strip(),
-                "code": code_output,
-                "code_language": code_language,
+                "verified_status": brain_ans.verified_status,
+                "confidence": brain_ans.confidence,
+                "answer": brain_ans.text,
+                "code": brain_ans.code,
+                "code_language": brain_ans.code_language,
                 "proposed_change": proposed_change,
-                "sources": sources,
-                "deprecated_warnings": deprecated_warnings,
+                "sources": brain_ans.sources,
+                "deprecated_warnings": brain_ans.deprecated_warnings,
+                "verification": brain_ans.verification,
                 "version_info": version_info,
+                "_provider_mode": brain_ans.provider_mode,
                 "analysis": {
                     "language": analysis.language,
                     "language_confidence": analysis.language_confidence,
@@ -1945,7 +1990,7 @@ def create_app(
                     "intent_confidence": analysis.intent_confidence,
                     "topic": analysis.topic,
                     "extracted_vars": analysis.extracted_vars,
-                    "best_score": round(best_overall, 4),
+                    "best_score": round(brain_ans.raw_score, 4),
                 },
             }
         )
@@ -2041,9 +2086,17 @@ def create_app(
                 "knowledge_base": {
                     "languages_count": len(kb.get_languages()),
                     "entries_count": len(kb.get_all_entries()),
+                    "verified_entries_count": learning_scheduler.count_verified_entries(),
                     "templates_count": len(templates.list_templates()),
                 },
                 "local_index": stats,
+                "accuracy_engine": {
+                    "brain_mode": brain_registry.mode,
+                    "from_scratch_isolated": brain_registry.check_from_scratch_isolation()["isolated"]
+                    if brain_registry.mode == "from_scratch"
+                    else False,
+                    "pending_candidates": len(learning_db.list_candidates(status="pending", limit=200)),
+                },
                 "brain": {
                     "brain_dir": brain_stats["brain_dir"],
                     "sessions_count": brain_stats["sessions_count"],
@@ -2270,6 +2323,7 @@ def create_app(
                 source_name=f"RefProject:{resolved.name}",
             )
             doc_indexer.rebuild_search_index()
+            hybrid_retriever.rebuild()
             indexed_summary = scan_res
 
         os_meta = os_nav.get_os_info()
@@ -2386,7 +2440,10 @@ def create_app(
             code_template=code_template,
             tags=tags if isinstance(tags, list) else ["self_learned"],
             question_examples=question_examples if isinstance(question_examples, list) else [],
+            verified=True,
+            source="Self-Learned Knowledge Base (User Confirmed)",
         )
+        hybrid_retriever.rebuild()
         train_info = nlp.train()
 
         return jsonify(
@@ -2477,7 +2534,214 @@ def create_app(
             target_languages=target_languages,
             include_packages=include_packages,
         )
+        hybrid_retriever.rebuild()
+
+        # Hook ke LearningScheduler (Bagian 3.5 & 3.7): tandai entry stale bila versi SDK berubah -> re-index -> eval ulang
+        changed_versions = {
+            item["language"]: str(item.get("new_version") or item.get("version") or "")
+            for item in (report.get("synced_languages") or [])
+            if item.get("version_changed") and (item.get("new_version") or item.get("version"))
+        }
+        if changed_versions:
+            all_sdk_vers = {
+                lk: str(v.get("version") or "")
+                for lk, v in version_tracker.get_stored_versions().items()
+                if v.get("version")
+            }
+            report["learning_sync"] = learning_scheduler.on_sdk_versions_changed(
+                changed_versions=changed_versions,
+                all_active_sdk_versions=all_sdk_vers,
+            )
         return jsonify(report)
+
+    # ------------------------------------------------------------------
+    # Endpoints Accuracy Engine + True Self-Learning Loop (Bagian 6)
+    # ------------------------------------------------------------------
+
+    def _active_sdk_map_for_endpoints() -> dict[str, str]:
+        return {
+            lk: str(v.get("version") or "")
+            for lk, v in version_tracker.get_stored_versions().items()
+            if v.get("version")
+        }
+
+    @app.post("/feedback")
+    def submit_feedback_endpoint() -> Any:
+        payload = request.get_json(silent=True) or {}
+        action = str(payload.get("action") or payload.get("rating") or "").strip().lower()
+        interaction_id = payload.get("interaction_id")
+        if interaction_id is not None:
+            try:
+                interaction_id = int(interaction_id)
+            except (TypeError, ValueError):
+                interaction_id = None
+        res = feedback_manager.submit_feedback(
+            action=action,
+            interaction_id=interaction_id,
+            query=str(payload.get("query") or payload.get("question") or ""),
+            corrected_answer=str(payload.get("corrected_answer") or payload.get("answer") or ""),
+            corrected_code=str(payload.get("corrected_code") or payload.get("code") or ""),
+            language=str(payload.get("language") or ""),
+            intent=str(payload.get("intent") or ""),
+            min_sdk_version=str(payload.get("min_sdk_version") or ""),
+            max_sdk_version=str(payload.get("max_sdk_version") or ""),
+            auto_promote=bool(payload.get("auto_promote", False)),
+            active_sdk_versions=_active_sdk_map_for_endpoints(),
+        )
+        return jsonify({"status": "ok" if res.get("ok") else "error", **res}), (200 if res.get("ok") else 400)
+
+    @app.route("/eval", methods=["GET", "POST"])
+    def eval_endpoint() -> Any:
+        if request.method == "GET":
+            hist = learning_db.get_eval_history(limit=20)
+            latest = hist[0] if hist else None
+            return jsonify({"status": "ok", "latest": latest, "history": hist})
+
+        payload = request.get_json(silent=True) or {}
+        language_filter = payload.get("language")
+        fit_calibrator = bool(payload.get("fit_calibrator", False))
+        notes = str(payload.get("notes") or "Evaluation via POST /eval")
+        report = learning_scheduler.run_evaluation(
+            language_filter=str(language_filter).strip().lower() if language_filter else None,
+            active_sdk_versions=_active_sdk_map_for_endpoints(),
+            fit_calibrator=fit_calibrator,
+            notes=notes,
+        )
+        return jsonify({"status": "ok" if report.get("ok") else "error", **report}), (200 if report.get("ok") else 500)
+
+    @app.get("/metrics")
+    def metrics_endpoint() -> Any:
+        hist = learning_db.get_eval_history(limit=25)
+        run_if_empty = request.args.get("run_if_empty", "1") != "0"
+        latest = hist[0] if hist else None
+        if latest is None and run_if_empty:
+            report = learning_scheduler.run_evaluation(
+                active_sdk_versions=_active_sdk_map_for_endpoints(),
+                notes="Initial baseline via GET /metrics",
+            )
+            hist = learning_db.get_eval_history(limit=25)
+            latest = hist[0] if hist else report
+
+        inter_stats = learning_db.get_interaction_stats()
+        pending_count = len(learning_db.list_candidates(status="pending", limit=200))
+        quarantined_count = len(learning_db.list_candidates(status="quarantined", limit=200))
+        stale_count = sum(1 for e in kb.get_all_entries() if e.get("stale"))
+        return jsonify(
+            {
+                "status": "ok",
+                "brain_mode": brain_registry.mode,
+                "verified_entries_count": learning_scheduler.count_verified_entries(),
+                "total_entries_count": len(kb.get_all_entries()),
+                "stale_entries_count": stale_count,
+                "pending_candidates_count": pending_count,
+                "quarantined_candidates_count": quarantined_count,
+                "latest_eval": latest,
+                "eval_history": hist,
+                "interaction_stats": inter_stats,
+            }
+        )
+
+    @app.post("/promote")
+    def promote_endpoint() -> Any:
+        payload = request.get_json(silent=True) or {}
+        reject = bool(payload.get("reject", False))
+        confirm = bool(payload.get("confirm", True))
+        allow_duplicate = bool(payload.get("allow_duplicate", False))
+
+        raw_ids = payload.get("candidate_ids")
+        if raw_ids is None and payload.get("candidate_id") is not None:
+            raw_ids = [payload.get("candidate_id")]
+        if not raw_ids or not isinstance(raw_ids, list):
+            return jsonify({"status": "error", "error": "Field 'candidate_id' atau 'candidate_ids' wajib diisi."}), 400
+
+        results: list[dict[str, Any]] = []
+        sdk_map = _active_sdk_map_for_endpoints()
+        for cid_raw in raw_ids:
+            try:
+                cid = int(cid_raw)
+            except (TypeError, ValueError):
+                results.append({"ok": False, "candidate_id": cid_raw, "error": "ID kandidat tidak valid."})
+                continue
+            if reject:
+                reason = str(payload.get("reason") or "Ditolak secara eksplisit oleh pengguna.")
+                learning_db.update_candidate_status(cid, status="rejected", rejection_reason=reason)
+                learning_db.log_event("candidate_rejected", f"Kandidat #{cid} ditolak user: {reason}")
+                results.append({"ok": True, "candidate_id": cid, "promoted": False, "status": "rejected"})
+            else:
+                results.append(
+                    self_learner.promote_candidate(
+                        candidate_id=cid,
+                        confirm=confirm,
+                        active_sdk_versions=sdk_map,
+                        allow_duplicate=allow_duplicate,
+                    )
+                )
+
+        if len(results) == 1:
+            r0 = results[0]
+            return jsonify({"status": "ok" if r0.get("ok") else "rejected", **r0}), (200 if r0.get("ok") else 422)
+        all_ok = all(r.get("ok") for r in results)
+        return jsonify({"status": "ok" if all_ok else "partial", "results": results}), (200 if all_ok else 207)
+
+    @app.get("/pending")
+    def pending_endpoint() -> Any:
+        status_filter = request.args.get("status", "pending").strip().lower()
+        limit = min(max(int(request.args.get("limit", 50)), 1), 200)
+        if status_filter == "all":
+            candidates = learning_db.list_candidates(status=None, limit=limit)
+        else:
+            candidates = learning_db.list_candidates(status=status_filter, limit=limit)
+        quarantined = learning_db.list_candidates(status="quarantined", limit=20)
+        teach_queue = active_learner.get_teach_queue(limit=15)
+        return jsonify(
+            {
+                "status": "ok",
+                "pending": candidates,
+                "quarantined": quarantined,
+                "active_learning_queue": teach_queue,
+                "total_pending": len(candidates),
+            }
+        )
+
+    @app.route("/brain-mode", methods=["GET", "POST"])
+    def brain_mode_endpoint() -> Any:
+        recommended_open_weight = [
+            {"backend": "ollama", "model": "qwen2.5-coder:1.5b", "ram": "4-8 GB RAM (CPU ramah)"},
+            {"backend": "ollama", "model": "qwen2.5-coder:7b", "ram": "12-16 GB RAM / GPU 8 GB"},
+            {"backend": "ollama", "model": "deepseek-coder-v2:16b-lite-instruct-q4_0", "ram": "16+ GB RAM"},
+            {"backend": "llama_cpp", "model": "qwen2.5-coder-7b-instruct-q4_k_m.gguf", "ram": "8-12 GB RAM (llama-server)"},
+        ]
+        if request.method == "GET":
+            return jsonify(
+                {
+                    "status": "ok",
+                    **brain_registry.get_status(),
+                    "recommended_open_weight_models": recommended_open_weight,
+                }
+            )
+
+        payload = request.get_json(silent=True) or {}
+        new_mode = str(payload.get("mode") or "").strip().lower()
+        res = brain_registry.set_mode(
+            mode=new_mode,
+            local_llm_backend=payload.get("backend") or payload.get("local_llm_backend"),
+            local_llm_model=payload.get("model") or payload.get("local_llm_model"),
+            local_llm_url=payload.get("url") or payload.get("local_llm_url"),
+        )
+        if not res.get("ok"):
+            return jsonify({"status": "error", **res}), 400
+        learning_db.log_event(
+            event_type="brain_mode_changed",
+            summary=f"Brain mode diubah ke '{res['mode']}' (uses_pretrained_model={res['uses_pretrained_model']}).",
+            details=res.get("local_llm"),
+        )
+        return jsonify({"status": "ok", **res, "recommended_open_weight_models": recommended_open_weight})
+
+    @app.get("/learning-report")
+    def learning_report_endpoint() -> Any:
+        days = min(max(int(request.args.get("days", 7)), 1), 365)
+        rep = learning_scheduler.generate_learning_report(days=days)
+        return jsonify({"status": "ok", **rep})
 
     @app.get("/versions")
     def get_versions() -> Any:
@@ -2509,6 +2773,13 @@ def create_app(
                         "POST /sync",
                         "GET /versions",
                         "GET /whatsnew",
+                        "POST /feedback",
+                        "GET/POST /eval",
+                        "GET /metrics",
+                        "POST /promote",
+                        "GET /pending",
+                        "GET/POST /brain-mode",
+                        "GET /learning-report",
                     ],
                 }
             ),

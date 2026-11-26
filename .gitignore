@@ -16,6 +16,11 @@ backend/data/html_artifacts/
 backend/data/index.db
 backend/data/index.db-shm
 backend/data/index.db-wal
+backend/data/learning.db
+backend/data/learning.db-shm
+backend/data/learning.db-wal
+backend/data/calibration.json
+backend/data/brain_mode.json
 backend/data/execution.log
 backend/data/*.sqlite*
 
