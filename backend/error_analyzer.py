@@ -173,6 +173,54 @@ ERROR_PATTERNS: list[dict[str, Any]] = [
         "search_query": "Dart Flutter type Null is not a subtype of type fromJson",
     },
     {
+        "id": "flutter_bloc_emit_after_close",
+        "language": "dart",
+        "pattern": r"Cannot emit new states after calling close|Bad state:\s*Cannot emit",
+        "title": "Flutter BLoC/Cubit: emit() Dipanggil Setelah Cubit/BLoC Di-close",
+        "root_cause": "Operasi `async` (`await`) di dalam `Cubit`/`Bloc` selesai setelah halaman ditutup (`BlocProvider` sudah memanggil `close()`), lalu kode tetap memanggil `emit(...)`.",
+        "steps": [
+            "Tambahkan `if (isClosed) return;` tepat setelah setiap `await` sebelum memanggil `emit(...)`.",
+            "Jika memakai `StreamSubscription` di dalam Cubit/BLoC, pastikan membatalkannya di override `close()`.",
+        ],
+        "fix_code": (
+            "Future<void> loadProfile() async {\n"
+            "  emit(state.copyWith(isLoading: true));\n"
+            "  final result = await getProfileUseCase();\n"
+            "  if (isClosed) return; // Cegah error 'Cannot emit new states after calling close'\n"
+            "  result.fold(\n"
+            "    (err) => emit(state.copyWith(isLoading: false, error: err.message)),\n"
+            "    (data) => emit(state.copyWith(isLoading: false, profile: data)),\n"
+            "  );\n"
+            "}"
+        ),
+        "search_query": "flutter_bloc Cubit Cannot emit new states after calling close isClosed",
+    },
+    {
+        "id": "flutter_bloc_provider_not_found",
+        "language": "dart",
+        "pattern": r"ProviderNotFoundException|Could not find the correct Provider<[^>]+(?:Cubit|Bloc)",
+        "title": "Flutter BLoC/Cubit: ProviderNotFoundException (Cubit/BLoC Tidak Ditemukan di Context)",
+        "root_cause": "`context.read<MyCubit>()` atau `BlocBuilder<MyCubit, ...>` dipanggil menggunakan `BuildContext` yang berada di atas (atau sejajar dengan) `BlocProvider`, atau halaman tujuan navigasi (`Navigator.push`) tidak dibungkus `BlocProvider.value`.",
+        "steps": [
+            "Pastikan `BlocProvider` membungkus widget anak di atas tempat `context.read` / `BlocBuilder` dipakai.",
+            "Jika `BlocProvider` dan pemanggil `context.read` ada di method `build()` yang sama, pisahkan child ke widget terpisah atau bungkus dengan `Builder(builder: (innerContext) => ...)`.",
+            "Saat pindah halaman dengan `Navigator.push` dan ingin membawa instance Cubit yang sama, teruskan via `BlocProvider.value(value: context.read<MyCubit>(), child: NextPage())`.",
+        ],
+        "fix_code": (
+            "BlocProvider(\n"
+            "  create: (_) => CounterCubit(),\n"
+            "  // Gunakan Builder atau Widget anak terpisah agar BuildContext berada di bawah BlocProvider\n"
+            "  child: Builder(\n"
+            "    builder: (innerContext) => ElevatedButton(\n"
+            "      onPressed: () => innerContext.read<CounterCubit>().increment(),\n"
+            "      child: const Text('Tambah'),\n"
+            "    ),\n"
+            "  ),\n"
+            ")"
+        ),
+        "search_query": "flutter_bloc ProviderNotFoundException Could not find the correct Provider Cubit",
+    },
+    {
         "id": "kotlin_network_main_thread",
         "language": "kotlin",
         "pattern": r"NetworkOnMainThreadException",

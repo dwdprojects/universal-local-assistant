@@ -1,0 +1,90 @@
+{# description: Contoh Flutter Cubit + Immutable State (Equatable) + BlocConsumer #}
+import 'package:equatable/equatable.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+enum {{ feature_name | default('Counter') }}Status { initial, loading, success, failure }
+
+class {{ feature_name | default('Counter') }}State extends Equatable {
+  final {{ feature_name | default('Counter') }}Status status;
+  final int count;
+  final String? errorMessage;
+
+  const {{ feature_name | default('Counter') }}State({
+    this.status = {{ feature_name | default('Counter') }}Status.initial,
+    this.count = 0,
+    this.errorMessage,
+  });
+
+  {{ feature_name | default('Counter') }}State copyWith({
+    {{ feature_name | default('Counter') }}Status? status,
+    int? count,
+    String? errorMessage,
+  }) {
+    return {{ feature_name | default('Counter') }}State(
+      status: status ?? this.status,
+      count: count ?? this.count,
+      errorMessage: errorMessage,
+    );
+  }
+
+  @override
+  List<Object?> get props => [status, count, errorMessage];
+}
+
+class {{ feature_name | default('Counter') }}Cubit extends Cubit<{{ feature_name | default('Counter') }}State> {
+  {{ feature_name | default('Counter') }}Cubit() : super(const {{ feature_name | default('Counter') }}State());
+
+  Future<void> incrementAsync() async {
+    emit(state.copyWith(status: {{ feature_name | default('Counter') }}Status.loading));
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (isClosed) return; // Wajib dicek setelah await sebelum emit()
+      emit(state.copyWith(
+        status: {{ feature_name | default('Counter') }}Status.success,
+        count: state.count + 1,
+      ));
+    } catch (e) {
+      if (isClosed) return;
+      emit(state.copyWith(
+        status: {{ feature_name | default('Counter') }}Status.failure,
+        errorMessage: e.toString(),
+      ));
+    }
+  }
+}
+
+class {{ feature_name | default('Counter') }}Page extends StatelessWidget {
+  const {{ feature_name | default('Counter') }}Page({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => {{ feature_name | default('Counter') }}Cubit(),
+      child: BlocConsumer<{{ feature_name | default('Counter') }}Cubit, {{ feature_name | default('Counter') }}State>(
+        listener: (context, state) {
+          if (state.status == {{ feature_name | default('Counter') }}Status.failure && state.errorMessage != null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(state.errorMessage!)),
+            );
+          }
+        },
+        builder: (context, state) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('{{ feature_name | default('Counter') }} Cubit')),
+            body: Center(
+              child: state.status == {{ feature_name | default('Counter') }}Status.loading
+                  ? const CircularProgressIndicator()
+                  : Text('Nilai: ${state.count}'),
+            ),
+            floatingActionButton: FloatingActionButton(
+              onPressed: () => context.read<{{ feature_name | default('Counter') }}Cubit>().incrementAsync(),
+              child: const Icon(Icons.add),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+

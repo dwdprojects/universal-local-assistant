@@ -10,7 +10,9 @@
         "flutter", "dart", "widget", "statelesswidget", "statefulwidget",
         "buildcontext", "setstate", "pubspec", "pub get", "materialapp",
         "scaffold", "listview", "future", "stream", "bloc", "cubit",
-        "provider", "riverpod", "dio", "null safety", "late", "required"
+        "flutter_bloc", "blocbuilder", "bloclistener", "blocconsumer",
+        "blocprovider", "blocselector", "equatable", "emit", "copywith",
+        "isclosed", "provider", "riverpod", "dio", "null safety", "late", "required"
       ],
       "run_cmd": "dart run",
       "project_cmd": "flutter create",
@@ -353,6 +355,58 @@
       "code_template": "",
       "code_snippet": "String getDisplayName(String? rawName) {\n  // Hindari rawName! — gunakan pengecekan aman atau fallback ??\n  final cleaned = rawName?.trim();\n  if (cleaned == null || cleaned.isEmpty) {\n    return 'Pengguna Tamu';\n  }\n  return cleaned;\n}",
       "tags": ["error_handling", "null_safety"],
+      "min_sdk_version": "3.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "dart_flutter_cubit_basics",
+      "language": "dart",
+      "intent": "create_ui",
+      "keywords": ["flutter", "dart", "cubit", "flutter_bloc", "emit", "copywith", "equatable", "blocprovider", "blocconsumer", "state", "state management"],
+      "question_examples": [
+        "cara membuat cubit di flutter",
+        "contoh flutter cubit dengan equatable dan copywith",
+        "buat cubit dan state untuk fitur flutter",
+        "bagaimana cara kerja emit di cubit flutter"
+      ],
+      "answer": "**Cubit** (bagian dari package `flutter_bloc`) adalah state management yang lebih ringkas dibanding `Bloc` karena tidak membutuhkan kelas `Event`—UI cukup memanggil method di Cubit (mis. `context.read<CounterCubit>().incrementAsync()`), lalu Cubit memancarkan state immutable baru lewat **`emit(state.copyWith(...))`**.\n\n**Prinsip penting Cubit:**\n1. Gunakan state **immutable** + **`Equatable`** (`props`) agar UI tidak rebuild sia-sia bila nilainya sama.\n2. Setelah setiap `await` di method Cubit, wajib cek **`if (isClosed) return;`** sebelum `emit(...)` agar tidak crash saat user sudah meninggalkan halaman.\n3. Suntikkan Cubit dengan **`BlocProvider`** di atas halaman/widget tree, dan baca di callback tombol memakai **`context.read<MyCubit>()`**.",
+      "code_template": "dart_cubit_feature",
+      "tags": ["ui", "state_management", "cubit", "bloc"],
+      "min_sdk_version": "3.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "dart_flutter_bloc_vs_cubit_widgets",
+      "language": "dart",
+      "intent": "general_qa",
+      "keywords": ["flutter", "dart", "cubit", "bloc", "flutter_bloc", "blocbuilder", "bloclistener", "blocconsumer", "blocselector", "context.read", "context.watch", "perbedaan", "bedanya"],
+      "question_examples": [
+        "apa perbedaan cubit dan bloc di flutter",
+        "bedanya BlocBuilder, BlocListener, dan BlocConsumer di Flutter Cubit",
+        "kapan pakai context.read vs context.watch vs context.select di flutter_bloc",
+        "fungsi BlocSelector dan MultiBlocProvider di flutter"
+      ],
+      "answer": "Ringkasan ekosistem **`flutter_bloc`** di Flutter:\n\n**1. Cubit vs BLoC:**\n- **Cubit**: UI memanggil **method** langsung (`cubit.loadData()`) -> Cubit memanggil `emit(newState)`. Lebih ringkas, cocok untuk 80% fitur (CRUD, form, fetch API).\n- **BLoC**: UI mengirim **Event** (`bloc.add(LoadDataEvent())`) -> diproses `on<LoadDataEvent>` -> `emit(newState)`. Cocok bila butuh `EventTransformer` (debounce search, throttle, droppable) atau audit log event.\n\n**2. Widget Consumer (`flutter_bloc`):**\n- **`BlocBuilder`**: me-rebuild UI setiap state berubah (jangan taruh `SnackBar`/navigasi di sini).\n- **`BlocListener`**: menjalankan efek samping **sekali** saat state berubah (`SnackBar`, `Dialog`, `Navigator.push`) tanpa me-rebuild UI.\n- **`BlocConsumer`**: gabungan `listener` + `builder` dalam satu widget.\n- **`BlocSelector`**: hanya memantau 1 field spesifik dari state (mis. `state.isLoading`) agar rebuild lebih hemat.\n\n**3. `context.read` vs `context.watch` vs `context.select`:**\n- **`context.read<T>()`**: ambil instance Cubit **tanpa** rebuild — pakai di `onPressed`, `initState`, atau callback.\n- **`context.watch<T>()`**: dengarkan seluruh perubahan state (memicu rebuild `build()`).\n- **`context.select<T, R>((c) => c.state.field)`**: hanya rebuild saat `field` tertentu berubah.",
+      "code_template": "",
+      "code_snippet": "BlocConsumer<AuthCubit, AuthState>(\n  listenWhen: (prev, curr) => prev.errorMessage != curr.errorMessage,\n  listener: (context, state) {\n    if (state.errorMessage != null) {\n      ScaffoldMessenger.of(context).showSnackBar(\n        SnackBar(content: Text(state.errorMessage!)),\n      );\n    }\n  },\n  buildWhen: (prev, curr) => prev.isLoading != curr.isLoading,\n  builder: (context, state) {\n    if (state.isLoading) return const CircularProgressIndicator();\n    return ElevatedButton(\n      onPressed: () => context.read<AuthCubit>().login('user@mail.com'),\n      child: const Text('Masuk'),\n    );\n  },\n)",
+      "tags": ["state_management", "cubit", "bloc"],
+      "min_sdk_version": "3.0.0",
+      "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "dart_flutter_bloc_clean_architecture",
+      "language": "dart",
+      "intent": "general_qa",
+      "keywords": ["flutter", "dart", "clean architecture", "struktur folder", "cubit", "bloc", "usecase", "repository", "datasource", "domain", "presentation"],
+      "question_examples": [
+        "bagaimana struktur folder flutter dengan bloc cubit clean architecture",
+        "pembagian layer data domain presentation di flutter cubit",
+        "alur data dari view ke cubit usecase repository datasource di flutter"
+      ],
+      "answer": "Struktur folder standar **Flutter Clean Architecture (Feature-First) + Cubit/BLoC**:\n```\nlib/features/{nama_fitur}/\n├── data/\n│   ├── datasources/   # Remote (Dio/HTTP) & Local (SharedPrefs/SQLite)\n│   ├── models/        # Model JSON (fromJson/toJson) extend Entity\n│   └── repositories/  # Implementasi kontrak Repository\n├── domain/\n│   ├── entities/      # Objek bisnis murni (tanpa JSON/Flutter)\n│   ├── repositories/  # Abstract class kontrak repository\n│   └── usecases/      # 1 kelas = 1 aksi bisnis (mis. LoginUseCase)\n└── presentation/\n    ├── cubit/         # *_cubit.dart & *_state.dart (state & logika UI)\n    └── pages/         # *_page.dart & views/*_view.dart (UI murni)\n```\n**Alur data:** `Page/View` -> panggil `context.read<MyCubit>().aksi()` -> `Cubit` panggil `UseCase` -> `Repository` -> `DataSource` -> hasil kembali (`Either<Failure, Data>`) -> `Cubit` memanggil `emit(newState)` -> `BlocBuilder`/`BlocConsumer` memperbarui UI.",
+      "code_template": "",
+      "code_snippet": "",
+      "tags": ["architecture", "state_management", "cubit", "bloc"],
       "min_sdk_version": "3.0.0",
       "source": "Knowledge Base Lokal"
     },
