@@ -172,11 +172,45 @@
       {
         "command": "universalAssistant.viewBrowserRecordings",
         "title": "Universal Assistant: View Browser Recordings & HTML Reports"
+      },
+      {
+        "command": "universalAssistant.rateAnswer",
+        "title": "Universal Assistant: Rate Answer (up/down)"
+      },
+      {
+        "command": "universalAssistant.correctAnswer",
+        "title": "Universal Assistant: Correct Answer"
+      },
+      {
+        "command": "universalAssistant.confirmPendingKnowledge",
+        "title": "Universal Assistant: Confirm Pending Knowledge"
+      },
+      {
+        "command": "universalAssistant.runEvaluation",
+        "title": "Universal Assistant: Run Evaluation"
+      },
+      {
+        "command": "universalAssistant.showAccuracyMetrics",
+        "title": "Universal Assistant: Show Accuracy Metrics"
+      },
+      {
+        "command": "universalAssistant.showLearningReport",
+        "title": "Universal Assistant: Show Learning Report"
+      },
+      {
+        "command": "universalAssistant.toggleBrainMode",
+        "title": "Universal Assistant: Toggle Brain Mode (from_scratch / local_llm)"
       }
     ],
     "configuration": {
       "title": "Universal Local Coding Assistant",
       "properties": {
+        "universalAssistant.brainMode": {
+          "type": "string",
+          "enum": ["from_scratch", "local_llm"],
+          "default": "from_scratch",
+          "description": "Mode otak utama: from_scratch (default, 0% model pre-trained, 0% jaringan AI, grounding + abstain ketat) atau local_llm (opt-in, memakai LLM open-weight lokal via Ollama / llama.cpp di atas bukti terindeks)."
+        },
         "universalAssistant.backendUrl": {
           "type": "string",
           "default": "http://127.0.0.1:5000",
@@ -213,9 +247,9 @@
         },
         "universalAssistant.engineMode": {
           "type": "string",
-          "enum": ["classic", "hybrid_llm", "external_llm", "compare"],
-          "default": "classic",
-          "description": "Flag mode mesin: classic (Opsi 1, 0% LLM), hybrid_llm (Opsi 2, Ollama lokal), external_llm (Opsi 3, Server Lokal/LAN OpenAI-Compatible: LM Studio/llama.cpp/vLLM), atau compare."
+          "enum": ["auto", "classic", "hybrid_llm", "external_llm", "compare"],
+          "default": "auto",
+          "description": "Flag mode mesin: auto (Rekomendasi: tool instan + otomatis eskalasi ke AI Lokal Ollama untuk coding Flutter/Web/Backend & penalaran bebas), classic (0% LLM), hybrid_llm (selalu Ollama), external_llm (Server Lokal/LAN LM Studio/llama.cpp/GPU LAN), atau compare."
         },
         "universalAssistant.onlineDocsEnabled": {
           "type": "boolean",

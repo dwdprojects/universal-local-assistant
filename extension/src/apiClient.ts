@@ -120,6 +120,7 @@ export interface HealthResponse {
   knowledge_base: {
     languages_count: number;
     entries_count: number;
+    verified_entries_count?: number;
     templates_count: number;
   };
   local_index: {
@@ -128,6 +129,11 @@ export interface HealthResponse {
     changelog_count: number;
     deprecated_symbols_count: number;
     last_synced_at: string | null;
+  };
+  accuracy_engine?: {
+    brain_mode: BrainMode;
+    from_scratch_isolated: boolean;
+    pending_candidates: number;
   };
   brain?: {
     brain_dir: string;
@@ -161,7 +167,144 @@ export interface ProposedChangeHint {
   active_file_path?: string | null;
 }
 
-export type EngineMode = 'classic' | 'hybrid_llm' | 'external_llm' | 'compare';
+export type EngineMode = 'auto' | 'classic' | 'hybrid_llm' | 'external_llm' | 'compare';
+export type BrainMode = 'from_scratch' | 'local_llm';
+
+export interface FeedbackResponse {
+  status: string;
+  ok: boolean;
+  action?: string;
+  candidate_id?: number | null;
+  promoted?: boolean;
+  blocked_self_poisoning?: boolean;
+  message?: string;
+  error?: string;
+}
+
+export interface EvalMetricsPayload {
+  precision_at_1: number;
+  recall_at_k: number;
+  coverage: number;
+  abstention_rate: number;
+  abstain_accuracy: number;
+  code_pass_rate: number;
+  hallucination_rate: number;
+  calibration_error: number;
+  code_tested?: number;
+  code_passed?: number;
+}
+
+export interface EvalRunResponse {
+  status: string;
+  ok: boolean;
+  eval_id?: number;
+  duration_ms?: number;
+  total_cases: number;
+  in_domain_cases?: number;
+  should_abstain_cases?: number;
+  verified_entries_count?: number;
+  metrics: EvalMetricsPayload;
+  per_language?: Record<string, { total: number; in_domain: number; correct_at_1: number; abstained: number; hallucinations: number; precision_at_1: number }>;
+  failures?: Array<Record<string, unknown>>;
+}
+
+export interface EvalHistoryItem {
+  id: number;
+  run_at: string;
+  total_cases: number;
+  precision_at_1: number;
+  recall_at_k: number;
+  coverage: number;
+  abstention_rate: number;
+  abstain_accuracy: number;
+  code_pass_rate: number;
+  hallucination_rate: number;
+  calibration_error: number;
+  verified_entries_count: number;
+  passed_gate: boolean;
+  notes: string;
+}
+
+export interface MetricsDashboardResponse {
+  status: string;
+  brain_mode: BrainMode;
+  verified_entries_count: number;
+  total_entries_count: number;
+  stale_entries_count: number;
+  pending_candidates_count: number;
+  quarantined_candidates_count: number;
+  latest_eval: EvalHistoryItem | null;
+  eval_history: EvalHistoryItem[];
+  interaction_stats: {
+    total_interactions: number;
+    abstained_count: number;
+    positive_feedback: number;
+    negative_feedback: number;
+    corrected_count: number;
+  };
+}
+
+export interface PendingCandidateItem {
+  id: number;
+  status: string;
+  language: string;
+  intent: string;
+  question: string;
+  answer: string;
+  code_snippet: string;
+  verification_status: string;
+  verification_log: string;
+  user_confirmed: boolean;
+  rejection_reason: string;
+  created_at: string;
+}
+
+export interface ActiveLearningItem {
+  query: string;
+  language: string;
+  intent: string;
+  occurrences: number;
+  abstain_hits: number;
+  down_hits: number;
+  avg_confidence: number;
+  priority_score: number;
+  reason: string;
+}
+
+export interface PendingQueueResponse {
+  status: string;
+  pending: PendingCandidateItem[];
+  quarantined: PendingCandidateItem[];
+  active_learning_queue: ActiveLearningItem[];
+  total_pending: number;
+}
+
+export interface BrainModeResponse {
+  status: string;
+  mode: BrainMode;
+  uses_pretrained_model: boolean;
+  local_llm: { enabled: boolean; backend: string; model: string; url: string };
+  isolation_guard: { mode: string; isolated: boolean; loaded_pretrained_modules?: string[] };
+  notice: string;
+  recommended_open_weight_models?: Array<{ backend: string; model: string; ram: string }>;
+}
+
+export interface LearningReportResponse {
+  status: string;
+  period_days: number;
+  verified_entries_count: number;
+  stale_entries_count: number;
+  stale_entry_ids: string[];
+  promoted_recent_count: number;
+  quarantined_or_pending_recent_count: number;
+  interaction_stats: MetricsDashboardResponse['interaction_stats'];
+  accuracy_trend: string;
+  eval_history: EvalHistoryItem[];
+  pending_candidates: PendingCandidateItem[];
+  quarantined_candidates: PendingCandidateItem[];
+  active_learning_queue: ActiveLearningItem[];
+  recent_events: Array<{ id: number; event_type: string; summary: string; created_at: string }>;
+}
 
 export interface AgentStepItem {
   step: number;
@@ -219,6 +362,7 @@ export interface LocalProviderItem {
 export interface ChatFlags {
   engine_mode: EngineMode;
   engine_used: string;
+  brain_mode?: BrainMode;
   online_docs_enabled: boolean;
   online_docs_used: boolean;
   error_analyzer_hit: boolean;
@@ -319,8 +463,17 @@ export interface ProposedFileItem {
 
 export interface ChatResponse {
   status: string;
+  interaction_id?: number;
   needs_clarification: boolean;
+  abstained?: boolean;
   can_learn: boolean;
+  verified_status?: 'verified' | 'unverified' | 'abstained';
+  confidence?: number;
+  brain_mode?: BrainMode;
+  verification?: {
+    code?: { status: string; tool: string; log: string };
+    facts?: { status: string; verified_symbols?: string[]; deprecated_symbols?: Array<{ symbol: string; replacement: string }> };
+  };
   answer: string;
   code: string;
   code_language: string;
@@ -545,6 +698,7 @@ export class ApiClient {
     try {
       const hasUrlOrAgent = /https?:\/\/|localhost:\d+|\/agent|\b(audit|analisis\s+web|cek\s+web|flutter\s+analyze|pytest)\b/i.test(message);
       const needsLongTimeout =
+        options?.engineMode === 'auto' ||
         options?.engineMode === 'hybrid_llm' ||
         options?.engineMode === 'external_llm' ||
         options?.engineMode === 'compare' ||
@@ -785,6 +939,112 @@ export class ApiClient {
     try {
       const res = await this.getClient().get<WhatsNewResponse>('/whatsnew', {
         params: language ? { language } : undefined,
+      });
+      return res.data;
+    } catch (err) {
+      this.wrapError(err);
+    }
+  }
+
+  public async submitFeedback(payload: {
+    action: 'up' | 'down' | 'correct' | 'confirm';
+    interaction_id?: number;
+    query?: string;
+    corrected_answer?: string;
+    corrected_code?: string;
+    language?: string;
+    intent?: string;
+    auto_promote?: boolean;
+  }): Promise<FeedbackResponse> {
+    try {
+      const res = await this.getClient(45000).post<FeedbackResponse>('/feedback', payload);
+      return res.data;
+    } catch (err) {
+      this.wrapError(err);
+    }
+  }
+
+  public async runEval(payload?: {
+    language?: string;
+    fit_calibrator?: boolean;
+    notes?: string;
+  }): Promise<EvalRunResponse> {
+    try {
+      const res = await this.getClient(90000).post<EvalRunResponse>('/eval', payload || {});
+      return res.data;
+    } catch (err) {
+      this.wrapError(err);
+    }
+  }
+
+  public async getMetrics(runIfEmpty = true): Promise<MetricsDashboardResponse> {
+    try {
+      const res = await this.getClient(60000).get<MetricsDashboardResponse>('/metrics', {
+        params: { run_if_empty: runIfEmpty ? '1' : '0' },
+      });
+      return res.data;
+    } catch (err) {
+      this.wrapError(err);
+    }
+  }
+
+  public async promoteCandidate(payload: {
+    candidate_id?: number;
+    candidate_ids?: number[];
+    confirm?: boolean;
+    reject?: boolean;
+    reason?: string;
+    allow_duplicate?: boolean;
+  }): Promise<{ status: string; ok: boolean; promoted?: boolean; reason?: string; entry?: { id: string } }> {
+    try {
+      const res = await this.getClient(60000).post('/promote', payload);
+      return res.data;
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.data && typeof err.response.data === 'object') {
+        return err.response.data;
+      }
+      this.wrapError(err);
+    }
+  }
+
+  public async getPending(status = 'pending'): Promise<PendingQueueResponse> {
+    try {
+      const res = await this.getClient().get<PendingQueueResponse>('/pending', {
+        params: { status },
+      });
+      return res.data;
+    } catch (err) {
+      this.wrapError(err);
+    }
+  }
+
+  public async getBrainMode(): Promise<BrainModeResponse> {
+    try {
+      const res = await this.getClient().get<BrainModeResponse>('/brain-mode');
+      return res.data;
+    } catch (err) {
+      this.wrapError(err);
+    }
+  }
+
+  public async setBrainMode(payload: {
+    mode: BrainMode;
+    backend?: 'ollama' | 'llama_cpp';
+    model?: string;
+    url?: string;
+  }): Promise<BrainModeResponse> {
+    try {
+      const res = await this.getClient().post<BrainModeResponse>('/brain-mode', payload);
+      return res.data;
+    } catch (err) {
+      this.wrapError(err);
+    }
+  }
+
+  public async getLearningReport(days = 7): Promise<LearningReportResponse> {
+    try {
+      const res = await this.getClient().get<LearningReportResponse>('/learning-report', {
+        params: { days },
       });
       return res.data;
     } catch (err) {

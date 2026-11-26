@@ -1468,6 +1468,13 @@ textarea:focus-visible {
    Antigravity Style: Agent Steps Timeline, Browser Recording Card, & Opsi 3 Flag
    ===================================================================== */
 
+.flag-auto,
+.resp-flag-tag.tag-auto {
+  border-color: rgba(45, 212, 191, 0.6);
+  background: rgba(45, 212, 191, 0.14);
+  color: #2dd4bf;
+}
+
 .flag-external,
 .resp-flag-tag.tag-external {
   border-color: rgba(163, 113, 247, 0.6);
@@ -1618,5 +1625,92 @@ textarea:focus-visible {
   flex-wrap: wrap;
   gap: 6px;
   padding: 7px 10px;
+}
+
+/* =====================================================================
+   Accuracy Engine: Verified/Unverified/Abstained Badges & Per-Answer Feedback Bar
+   ===================================================================== */
+
+.pending-queue-btn {
+  position: relative;
+}
+
+.queue-badge {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: #d29922;
+  color: #0f172a;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+.resp-flag-tag.tag-verified {
+  border-color: rgba(63, 185, 80, 0.55);
+  background: rgba(63, 185, 80, 0.14);
+  color: #3fb950;
+}
+
+.resp-flag-tag.tag-unverified {
+  border-color: rgba(210, 153, 34, 0.55);
+  background: rgba(210, 153, 34, 0.14);
+  color: #d29922;
+}
+
+.resp-flag-tag.tag-abstained {
+  border-color: rgba(248, 81, 73, 0.45);
+  background: rgba(248, 81, 73, 0.12);
+  color: #f85149;
+}
+
+.feedback-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.fb-btn {
+  border: 1px solid var(--vscode-panel-border);
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.fb-btn:hover {
+  background: var(--vscode-list-hoverBackground);
+  color: var(--vscode-foreground);
+  border-color: var(--vscode-focusBorder);
+}
+
+.fb-btn.is-active {
+  border-color: rgba(63, 185, 80, 0.6);
+  background: rgba(63, 185, 80, 0.16);
+  color: #3fb950;
+}
+
+.fb-btn.is-down {
+  border-color: rgba(248, 81, 73, 0.6);
+  background: rgba(248, 81, 73, 0.14);
+  color: #f85149;
+}
+
+.fb-status {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  margin-left: 4px;
 }
 

@@ -18,6 +18,9 @@
   const btnWhatsNew = document.getElementById('btnWhatsNew');
   const btnBrainCache = document.getElementById('btnBrainCache');
   const btnSystemSpecs = document.getElementById('btnSystemSpecs');
+  const btnMetrics = document.getElementById('btnMetrics');
+  const btnPendingQueue = document.getElementById('btnPendingQueue');
+  const pendingQueueCount = document.getElementById('pendingQueueCount');
   const btnEngineFlag = document.getElementById('btnEngineFlag');
   const btnModelPicker = document.getElementById('btnModelPicker');
   const btnOnlineFlag = document.getElementById('btnOnlineFlag');
@@ -490,21 +493,28 @@
       strip.className = 'response-flag-strip';
       const isCompare = f.engine_mode === 'compare';
       const isExternal = f.engine_used === 'external_llm';
-      const isOllama = f.engine_used === 'hybrid_ollama';
+      const isAutoOllama = f.engine_used === 'auto_ollama';
+      const isOllama = f.engine_used === 'hybrid_ollama' || isAutoOllama;
       const primaryTagCls = isCompare
         ? 'tag-compare'
         : isExternal
           ? 'tag-external'
-          : isOllama
-            ? 'tag-option2'
-            : 'tag-option1';
+          : isAutoOllama
+            ? 'tag-auto'
+            : isOllama
+              ? 'tag-option2'
+              : 'tag-option1';
       const primaryLabel = isCompare
         ? 'FLAG: COMPARE (OPSI 1 vs OPSI 2)'
         : isExternal
           ? 'FLAG: OPSI 3 · LOCAL/LAN SERVER'
-          : isOllama
-            ? `FLAG: OPSI 2 · OLLAMA (${f.ollama_model})`
-            : 'FLAG: OPSI 1 · CLASSIC LOCAL';
+          : isAutoOllama
+            ? `AUTO AI · OLLAMA (${f.ollama_model})`
+            : isOllama
+              ? `FLAG: OPSI 2 · OLLAMA (${f.ollama_model})`
+              : f.engine_mode === 'auto'
+                ? 'AUTO AI · FAST LOCAL'
+                : 'FLAG: OPSI 1 · CLASSIC LOCAL';
 
       const netLabel = f.online_docs_enabled
         ? f.online_docs_used
@@ -512,8 +522,24 @@
           : 'ONLINE DOCS: ON'
         : 'OFFLINE MURNI';
 
+      const verStatus = p.verified_status || (p.abstained ? 'abstained' : '');
+      const confPct = typeof p.confidence === 'number' ? ` · ${Math.round(p.confidence * 100)}%` : '';
+      const verTagHtml =
+        verStatus === 'verified'
+          ? `<span class="resp-flag-tag tag-verified">VERIFIED${confPct}</span>`
+          : verStatus === 'abstained'
+            ? `<span class="resp-flag-tag tag-abstained">ABSTAINED</span>`
+            : verStatus === 'unverified'
+              ? `<span class="resp-flag-tag tag-unverified">UNVERIFIED${confPct}</span>`
+              : '';
+      const brainTagHtml = f.brain_mode
+        ? `<span class="resp-flag-tag">${escapeHtml(f.brain_mode)}</span>`
+        : '';
+
       strip.innerHTML =
         `<span class="resp-flag-tag ${primaryTagCls}">${escapeHtml(primaryLabel)}</span>` +
+        verTagHtml +
+        brainTagHtml +
         `<span class="resp-flag-tag">${escapeHtml(netLabel)}</span>` +
         (f.error_analyzer_hit ? '<span class="resp-flag-tag tag-option1">ERROR ANALYZER</span>' : '') +
         `<span class="resp-flag-tag">${f.latency_ms ?? 0} ms</span>`;
@@ -884,15 +910,80 @@
       const learnBtn = document.createElement('button');
       learnBtn.type = 'button';
       learnBtn.className = 'action-cta';
-      learnBtn.textContent = 'Ajari Bot Jawaban Ini (Teach Me)';
+      learnBtn.textContent = 'Ajari / Koreksi Jawaban Ini (Teach & Verify)';
       learnBtn.addEventListener('click', () => {
         vscode.postMessage({
-          type: 'teachSomething',
-          question: p.originalQuestion || '',
+          type: 'correctAnswer',
+          interactionId: p.interaction_id,
+          query: p.originalQuestion || '',
           language: p.analysis && p.analysis.language !== 'unknown' ? p.analysis.language : '',
+          code: p.code || '',
         });
       });
       wrapper.appendChild(learnBtn);
+    }
+
+    // Per-answer feedback bar (👍 / 👎 / Koreksi) untuk Self-Learning Loop (Bagian 6)
+    if (typeof p.interaction_id === 'number' || p.originalQuestion) {
+      const fbBar = document.createElement('div');
+      fbBar.className = 'feedback-bar';
+
+      const fbStatus = document.createElement('span');
+      fbStatus.className = 'fb-status';
+
+      const btnUp = document.createElement('button');
+      btnUp.type = 'button';
+      btnUp.className = 'fb-btn';
+      btnUp.textContent = '👍 Benar';
+      btnUp.title = 'Tandai jawaban ini benar & membantu';
+      btnUp.addEventListener('click', () => {
+        btnUp.classList.add('is-active');
+        btnDown.classList.remove('is-down');
+        fbStatus.textContent = 'Rating 👍 dicatat';
+        vscode.postMessage({
+          type: 'rateAnswer',
+          action: 'up',
+          interactionId: p.interaction_id,
+          query: p.originalQuestion || '',
+          language: p.analysis && p.analysis.language ? p.analysis.language : '',
+        });
+      });
+
+      const btnDown = document.createElement('button');
+      btnDown.type = 'button';
+      btnDown.className = 'fb-btn';
+      btnDown.textContent = '👎 Kurang Tepat';
+      btnDown.title = 'Tandai jawaban kurang tepat (masuk antrian Active Learning)';
+      btnDown.addEventListener('click', () => {
+        btnDown.classList.add('is-down');
+        btnUp.classList.remove('is-active');
+        fbStatus.textContent = 'Masuk antrian Active Learning';
+        vscode.postMessage({
+          type: 'rateAnswer',
+          action: 'down',
+          interactionId: p.interaction_id,
+          query: p.originalQuestion || '',
+          language: p.analysis && p.analysis.language ? p.analysis.language : '',
+        });
+      });
+
+      const btnCorrect = document.createElement('button');
+      btnCorrect.type = 'button';
+      btnCorrect.className = 'fb-btn';
+      btnCorrect.textContent = 'Koreksi / Confirm';
+      btnCorrect.title = 'Berikan jawaban/kode yang benar untuk diverifikasi & dipelajari';
+      btnCorrect.addEventListener('click', () => {
+        vscode.postMessage({
+          type: 'correctAnswer',
+          interactionId: p.interaction_id,
+          query: p.originalQuestion || '',
+          language: p.analysis && p.analysis.language !== 'unknown' ? p.analysis.language : '',
+          code: p.code || '',
+        });
+      });
+
+      fbBar.append(btnUp, btnDown, btnCorrect, fbStatus);
+      wrapper.appendChild(fbBar);
     }
 
     chatContainer.appendChild(wrapper);
@@ -1284,6 +1375,12 @@
 
   btnBrainCache.addEventListener('click', () => vscode.postMessage({ type: 'manageBrainCache' }));
   btnSystemSpecs.addEventListener('click', () => vscode.postMessage({ type: 'showSystemSpecs' }));
+  if (btnMetrics) {
+    btnMetrics.addEventListener('click', () => vscode.postMessage({ type: 'showAccuracyMetrics' }));
+  }
+  if (btnPendingQueue) {
+    btnPendingQueue.addEventListener('click', () => vscode.postMessage({ type: 'confirmPendingKnowledge' }));
+  }
   btnEngineFlag.addEventListener('click', () => vscode.postMessage({ type: 'switchEngineMode' }));
   btnModelPicker.addEventListener('click', () => vscode.postMessage({ type: 'selectOllamaModel' }));
   btnOnlineFlag.addEventListener('click', () => vscode.postMessage({ type: 'toggleOnlineDocs' }));
@@ -1472,31 +1569,47 @@
       btnBrainCache.title = `Brain & Cache Lokal (${cacheMb} MB${sid})`;
       btnBrainCache.classList.toggle('cache-warn', Boolean(msg.cacheExceedsThreshold));
 
+      if (pendingQueueCount) {
+        const pCount = Number(msg.pendingCandidatesCount || 0);
+        pendingQueueCount.textContent = String(pCount);
+        pendingQueueCount.classList.toggle('hidden', pCount <= 0);
+      }
+      if (btnPendingQueue) {
+        const bMode = msg.brainMode || 'from_scratch';
+        btnPendingQueue.title = `Antrian Pending Knowledge (${msg.pendingCandidatesCount || 0} pending | Brain: ${bMode})`;
+      }
+
       // Perbarui pill Flag Engine, Model Coding Ollama, & Online Docs
-      const mode = msg.engineMode || 'classic';
+      const mode = msg.engineMode || 'auto';
       const activeModel = msg.ollamaModel || 'qwen2.5-coder:1.5b';
       btnEngineFlag.className =
-        mode === 'compare'
-          ? 'flag-pill flag-compare'
-          : mode === 'external_llm'
-            ? 'flag-pill flag-external'
-            : mode === 'hybrid_llm'
-              ? 'flag-pill flag-ollama'
-              : 'flag-pill flag-classic';
+        mode === 'auto'
+          ? 'flag-pill flag-auto'
+          : mode === 'compare'
+            ? 'flag-pill flag-compare'
+            : mode === 'external_llm'
+              ? 'flag-pill flag-external'
+              : mode === 'hybrid_llm'
+                ? 'flag-pill flag-ollama'
+                : 'flag-pill flag-classic';
       btnEngineFlag.textContent =
-        mode === 'compare'
-          ? 'Compare'
-          : mode === 'external_llm'
-            ? 'Local/LAN'
-            : mode === 'hybrid_llm'
-              ? 'Ollama'
-              : 'Classic';
+        mode === 'auto'
+          ? 'Auto AI'
+          : mode === 'compare'
+            ? 'Compare'
+            : mode === 'external_llm'
+              ? 'Local/LAN'
+              : mode === 'hybrid_llm'
+                ? 'Ollama'
+                : 'Classic';
       btnEngineFlag.title =
-        mode === 'external_llm'
-          ? `Engine Flag: Local/LAN Server (${msg.externalLlmUrl || 'auto-detect'}) | klik untuk ubah`
-          : `Engine Flag: ${mode} (model Ollama: ${activeModel}) | klik untuk ubah`;
+        mode === 'auto'
+          ? `Auto AI aktif (tool instan + Ollama ${activeModel} otomatis untuk Flutter/Web/API & penalaran) | klik untuk ubah`
+          : mode === 'external_llm'
+            ? `Engine Flag: Local/LAN Server (${msg.externalLlmUrl || 'auto-detect'}) | klik untuk ubah`
+            : `Engine Flag: ${mode} (model Ollama: ${activeModel}) | klik untuk ubah`;
 
-      const showModelPill = mode === 'hybrid_llm' || mode === 'compare';
+      const showModelPill = mode === 'auto' || mode === 'hybrid_llm' || mode === 'compare';
       btnModelPicker.classList.toggle('hidden', !showModelPill);
       const shortModel = activeModel.includes(':') ? activeModel.split(':').pop() : activeModel;
       btnModelPicker.textContent = shortModel || '1.5b';

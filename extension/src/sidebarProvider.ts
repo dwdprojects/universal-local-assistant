@@ -55,6 +55,13 @@ export interface ExtensionCallbacks {
   onRunBrowserAgent: () => Promise<void>;
   onRunCodingAgent: () => Promise<void>;
   onViewBrowserRecordings: () => Promise<void>;
+  onRateAnswer: (interactionId?: number, action?: 'up' | 'down', query?: string, language?: string) => Promise<void>;
+  onCorrectAnswer: (interactionId?: number, prefillQuery?: string, prefillLang?: string, prefillCode?: string) => Promise<void>;
+  onConfirmPendingKnowledge: () => Promise<void>;
+  onRunEvaluation: () => Promise<void>;
+  onShowAccuracyMetrics: () => Promise<void>;
+  onShowLearningReport: () => Promise<void>;
+  onToggleBrainMode: () => Promise<void>;
   onHardwareSpecsCheck: () => Promise<void>;
   onCacheThresholdCheck: (cacheMb: number, thresholdMb: number) => Promise<void>;
   handleApiError: (err: unknown) => Promise<void>;
@@ -95,8 +102,15 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private lastDocsCount = 0;
   private lastCacheMb = 0;
   private cacheExceedsThreshold = false;
+  private lastPendingCount = 0;
+  private lastBrainMode: 'from_scratch' | 'local_llm' = 'from_scratch';
+  private lastInteraction?: { id?: number; query: string; language: string; code: string };
   private sessionId = `session_${crypto.randomBytes(5).toString('hex')}`;
   private pendingSnippetsToAttach: SelectedCodeSnippet[] = [];
+
+  public getLastInteraction(): { id?: number; query: string; language: string; code: string } | undefined {
+    return this.lastInteraction;
+  }
 
   public attachSelectedSnippet(snippet: SelectedCodeSnippet): void {
     if (this.view) {
@@ -389,6 +403,35 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         case 'whatsNew':
           await this.callbacks.onWhatsNew();
           break;
+        case 'rateAnswer':
+          await this.callbacks.onRateAnswer(
+            typeof msg.interactionId === 'number' ? msg.interactionId : undefined,
+            msg.action === 'down' ? 'down' : 'up',
+            typeof msg.query === 'string' ? msg.query : undefined,
+            typeof msg.language === 'string' ? msg.language : undefined
+          );
+          await this.syncLiveStatus();
+          break;
+        case 'correctAnswer':
+          await this.callbacks.onCorrectAnswer(
+            typeof msg.interactionId === 'number' ? msg.interactionId : undefined,
+            typeof msg.query === 'string' ? msg.query : undefined,
+            typeof msg.language === 'string' ? msg.language : undefined,
+            typeof msg.code === 'string' ? msg.code : undefined
+          );
+          await this.syncLiveStatus();
+          break;
+        case 'showAccuracyMetrics':
+          await this.callbacks.onShowAccuracyMetrics();
+          break;
+        case 'confirmPendingKnowledge':
+          await this.callbacks.onConfirmPendingKnowledge();
+          await this.syncLiveStatus();
+          break;
+        case 'toggleBrainMode':
+          await this.callbacks.onToggleBrainMode();
+          await this.syncLiveStatus();
+          break;
       }
     });
   }
@@ -457,6 +500,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             void this.callbacks.onCacheThresholdCheck(health.brain.cache_mb, thresholdMb);
           }
         }
+        if (health.accuracy_engine) {
+          this.lastPendingCount = health.accuracy_engine.pending_candidates || 0;
+          this.lastBrainMode = health.accuracy_engine.brain_mode || 'from_scratch';
+        }
         void this.callbacks.onHardwareSpecsCheck();
       } catch {
         // Abaikan jika gagal sesaat
@@ -487,6 +534,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       docsCount: this.lastDocsCount,
       cacheMb: this.lastCacheMb,
       cacheExceedsThreshold: this.cacheExceedsThreshold,
+      pendingCandidatesCount: this.lastPendingCount,
+      brainMode: this.lastBrainMode,
       sessionId: this.sessionId,
       engineMode: flags.engineMode,
       onlineDocsEnabled: flags.onlineDocsEnabled,
@@ -1017,6 +1066,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       }
 
       const serializedProposal: SerializedProposal | null = serializedProposals[0] || null;
+      this.lastInteraction = {
+        id: response.interaction_id,
+        query: effectiveQuestion,
+        language: response.analysis?.language || override || ctx.languageId || 'general',
+        code: response.code || '',
+      };
 
       this.view?.webview.postMessage({
         type: 'assistantMessage',
