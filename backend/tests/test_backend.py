@@ -807,6 +807,749 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         self.assertIn("server.py", res["answer"].lower())
         self.assertNotIn("sudo apt install", res["answer"].lower())
 
+    def test_15_web_scraper_general_qa_and_references(self) -> None:
+        """Memverifikasi percakapan natural Opsi 1 (tanpa StackOverflow acak), HTML web scraper aman, dan model general."""
+        from online_docs import OnlineDocsFetcher, extract_readable_html
+        from system_profiler import SystemProfiler
+
+        # 1. "bisa bahasa indonesia ?" di Opsi 1 (bahkan saat online_docs_enabled=True) harus dijawab natural tanpa StackOverflow!
+        res = self.client.post(
+            "/chat",
+            json={
+                "message": "bisa bahasa indonesia ?",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {"languageId": "html", "fileName": "cobaa.html"},
+            },
+        ).get_json()
+        self.assertEqual(res["status"], "ok")
+        self.assertFalse(res["needs_clarification"])
+        self.assertIn("bahasa indonesia", res["answer"].lower())
+        self.assertEqual(res["web_references"], [])
+        self.assertNotIn("asynctask", res["answer"].lower())
+
+        # 2. Live HTML Page Scraper mengekstrak judul + isi bersih, membuang script/nav, & menolak CAPTCHA tanpa bypass
+        sample_html = (
+            "<html><head><title>Flutter 3.50 Release Notes</title>"
+            "<style>body{color:red;}</style><script>alert(1)</script></head>"
+            "<body><nav>Home Docs Blog</nav><main><h1>Flutter 3.50</h1>"
+            "<p>Flutter 3.50 introduces faster Impeller rendering and Dart 3.14 improvements for mobile apps.</p>"
+            "<p>Developers can upgrade using flutter upgrade on the stable channel.</p>"
+            "</main><footer>Cookie policy</footer></body></html>"
+        )
+        scraped = extract_readable_html(sample_html)
+        self.assertTrue(scraped["ok"])
+        self.assertFalse(scraped["blocked"])
+        self.assertIn("Flutter 3.50", scraped["title"])
+        self.assertIn("Impeller", scraped["excerpt"])
+        self.assertNotIn("alert(1)", scraped["excerpt"])
+        self.assertNotIn("Cookie policy", scraped["excerpt"])
+
+        captcha_html = "<html><title>Just a moment...</title><body>Please verify you are human (CAPTCHA).</body></html>"
+        cap_res = extract_readable_html(captcha_html)
+        self.assertFalse(cap_res["ok"])
+        self.assertTrue(cap_res["blocked"])
+
+        # 3. Format RAG sitasi [1] dari hasil scraping web
+        rag = OnlineDocsFetcher.format_rag_context(
+            {
+                "results": [
+                    {
+                        "title": "Flutter 3.50 Release Notes",
+                        "domain": "docs.flutter.dev",
+                        "scraped_excerpt": scraped["excerpt"],
+                    }
+                ]
+            }
+        )
+        self.assertIn("[1] Flutter 3.50 Release Notes", rag)
+        self.assertIn("Impeller", rag)
+
+        # 4. Katalog hardware menyertakan model general+coding (qwen2.5:1.5b) pada Tier 1
+        prof = SystemProfiler()
+        rec_t1 = prof.recommend_models(
+            ram={"total_gb": 15.0, "available_gb": 6.0},
+            gpu={"name": "Intel UHD 620", "has_discrete_gpu": False, "vram_gb": 0.0, "accelerator": "CPU Only"},
+        )
+        sup_ids = [m["id"] for m in rec_t1["supported_models"]]
+        self.assertIn("qwen2.5:1.5b", sup_ids)
+
+    def test_16_local_os_path_with_spaces_never_leaks_to_web(self) -> None:
+        """Memverifikasi path lokal berspasi (mis. /tmp/.../Music/Best Solawat) selalu di-scan lokal, TIDAK bocor ke Web Search."""
+        music_dir = self.tmp / "Music" / "Best Solawat"
+        music_dir.mkdir(parents=True)
+        (music_dir / "01_Sholawat_Jibril.mp3").write_bytes(b"MP3DATA" * 1024)
+        (music_dir / "02_Ya_Habibal_Qolbi.mp3").write_bytes(b"MP3DATA" * 2048)
+
+        # 1. Phrasing persis seperti user: "bisa tau di dalam ini ada apa : <path berspasi>" + online_docs_enabled=True
+        res = self.client.post(
+            "/chat",
+            json={
+                "session_id": "test_local_first",
+                "message": f"bisa tau di dalam ini ada apa : {music_dir}",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+            },
+        ).get_json()
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["analysis"]["intent"], "os_navigation")
+        self.assertFalse(res["flags"]["online_docs_used"])
+        self.assertEqual(res["web_references"], [])
+        self.assertIn("01_Sholawat_Jibril.mp3", res["answer"])
+        self.assertIn("02_Ya_Habibal_Qolbi.mp3", res["answer"])
+        self.assertIn("2` file", res["answer"])
+
+        # 2. Path lokal yang TIDAK ada di disk -> jawab jujur lokal + isi folder induk, TIDAK bocor ke Web Search!
+        missing_path = self.tmp / "Music" / "Folder Tidak Ada"
+        res_miss = self.client.post(
+            "/chat",
+            json={
+                "session_id": "test_local_first",
+                "message": f"bisa tau di dalam ini ada apa : {missing_path}",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+            },
+        ).get_json()
+        self.assertEqual(res_miss["status"], "ok")
+        self.assertFalse(res_miss["flags"]["online_docs_used"])
+        self.assertEqual(res_miss["web_references"], [])
+        self.assertIn("tidak ditemukan", res_miss["answer"].lower())
+        self.assertIn("Best Solawat/", res_miss["answer"])
+
+        # 3. Tanya spek komputer lokal -> jawab dari Local System Profiler tanpa Web Search!
+        res_spec = self.client.post(
+            "/chat",
+            json={
+                "session_id": "test_local_first",
+                "message": "spek laptop saya apa?",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+            },
+        ).get_json()
+        self.assertEqual(res_spec["analysis"]["intent"], "system_info")
+        self.assertFalse(res_spec["flags"]["online_docs_used"])
+        self.assertIn("CPU", res_spec["answer"])
+        self.assertIn("RAM", res_spec["answer"])
+
+    def test_17_multi_file_creator_and_recursive_gb_size(self) -> None:
+        """Memverifikasi pembuatan banyak file baru sekaligus (index.html & try.json) tanpa Web Search + hitung ukuran rekursif."""
+        proj_dir = self.tmp / "hello_site"
+        proj_dir.mkdir(parents=True)
+        (proj_dir / "cobaa.html").write_text("<h1>Hello</h1>", encoding="utf-8")
+
+        # 1. "buat file baru disini index.html dan try.json ?" dengan Web Search ON -> harus stage 2 file NEW, 0 web search!
+        res = self.client.post(
+            "/chat",
+            json={
+                "session_id": "test_create_multi",
+                "message": "buat file baru disini index.html dan try.json ?",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {
+                    "languageId": "html",
+                    "fileName": "cobaa.html",
+                    "filePath": str(proj_dir / "cobaa.html"),
+                    "workspacePath": str(proj_dir),
+                },
+            },
+        ).get_json()
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["analysis"]["intent"], "create_files")
+        self.assertFalse(res["flags"]["online_docs_used"])
+        self.assertEqual(res["web_references"], [])
+        self.assertEqual(len(res["proposed_changes"]), 2)
+        names = [p["file_name"] for p in res["proposed_changes"]]
+        self.assertEqual(names, ["index.html", "try.json"])
+        self.assertIn("<!DOCTYPE html>", res["proposed_changes"][0]["code"])
+        self.assertIn("try.json", res["proposed_changes"][0]["code"])
+        self.assertIn('"version"', res["proposed_changes"][1]["code"])
+        self.assertEqual(res["proposed_changes"][0]["target_path"], str((proj_dir / "index.html").resolve()))
+        self.assertEqual(res["proposed_changes"][1]["target_path"], str((proj_dir / "try.json").resolve()))
+
+        # 2. Hitung ukuran rekursif folder dalam MB/GB ("total semua file disini : <dir> ada berapa GB ?")
+        sub = proj_dir / "assets"
+        sub.mkdir()
+        (sub / "big.bin").write_bytes(b"X" * (2 * 1024 * 1024))
+        res_sz = self.client.post(
+            "/chat",
+            json={
+                "session_id": "test_create_multi",
+                "message": f"total semua file disini : {proj_dir} ada berapa GB ?",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+            },
+        ).get_json()
+        self.assertEqual(res_sz["status"], "ok")
+        self.assertFalse(res_sz["flags"]["online_docs_used"])
+        self.assertIn("Total Ukuran Folder", res_sz["answer"])
+        self.assertIn("2.0 MB", res_sz["answer"])
+        self.assertIn("assets/big.bin", res_sz["answer"])
+
+    def test_18_selected_code_snippet_ast_explanation_and_rag(self) -> None:
+        """Memverifikasi analisis potongan kode terpilih (Ctrl+L -> server.py#L2000-2008) oleh Python AST & RAG grounding."""
+        from file_inspector import format_snippet_rag_context
+
+        snippet_code = (
+            "report = version_tracker.sync(\n"
+            "    force=force,\n"
+            "    workspace_path=workspace_path,\n"
+            "    custom_sdk_paths=custom_sdk_paths,\n"
+            "    version_overrides=version_overrides,\n"
+            "    target_languages=target_languages,\n"
+            "    include_packages=include_packages,\n"
+            ")\n"
+            "return jsonify(report)"
+        )
+        snippet_obj = {
+            "id": "server.py:2000-2008",
+            "fileName": "server.py",
+            "relativePath": "backend/server.py",
+            "filePath": str(self.tmp / "server.py"),
+            "languageId": "python",
+            "startLine": 2000,
+            "endLine": 2008,
+            "content": snippet_code,
+        }
+
+        res = self.client.post(
+            "/chat",
+            json={
+                "session_id": "test_sel_snippet",
+                "message": "jelaskan kode ini maksudnya apa?",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {
+                    "languageId": "python",
+                    "fileName": "server.py",
+                    "selectedSnippets": [snippet_obj],
+                },
+            },
+        ).get_json()
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["analysis"]["intent"], "explain_selection")
+        self.assertFalse(res["flags"]["online_docs_used"])
+        self.assertIn("server.py#L2000-2008", res["answer"])
+        self.assertIn("version_tracker.sync", res["answer"])
+        self.assertIn("jsonify", res["answer"])
+        self.assertIn("include_packages", res["answer"])
+
+        rag = format_snippet_rag_context([snippet_obj])
+        self.assertIn("server.py#L2000-2008", rag)
+        self.assertIn("2000 | report = version_tracker.sync(", rag)
+        self.assertIn("2008 | return jsonify(report)", rag)
+
+    def test_19_deep_css_and_flutter_cubit_snippet_explainer(self) -> None:
+        """Memverifikasi penjelasan mendalam Opsi 1 untuk blok CSS (.card) dan Flutter Cubit/BLoC."""
+        # 1. Blok CSS .card di cobaa.html#L26-34 (persis seperti pertanyaan user)
+        css_card = (
+            ".card {\n"
+            "  max-width: 680px;\n"
+            "  margin: 24px auto;\n"
+            "  padding: 24px;\n"
+            "  background: #ffffff;\n"
+            "  color: #1e293b;\n"
+            "  border-radius: 10px;\n"
+            "  border: 1px solid rgba(148, 163, 184, 0.25);\n"
+            "}"
+        )
+        res_css = self.client.post(
+            "/chat",
+            json={
+                "message": "dibagian ini berfungsi untuk apa ?",
+                "engine_mode": "classic",
+                "context": {
+                    "languageId": "html",
+                    "fileName": "cobaa.html",
+                    "selectedSnippets": [
+                        {
+                            "id": "cobaa.html:26-34",
+                            "fileName": "cobaa.html",
+                            "relativePath": "cobaa.html",
+                            "languageId": "html",
+                            "startLine": 26,
+                            "endLine": 34,
+                            "content": css_card,
+                        }
+                    ],
+                },
+            },
+        ).get_json()
+        self.assertIn("max-width: 680px", res_css["answer"])
+        self.assertIn("menengahkan", res_css["answer"].lower())
+        self.assertIn("border-radius: 10px", res_css["answer"])
+
+        # 2. Blok Flutter Cubit (extends Cubit + async await + emit + copyWith + fold + warning isClosed)
+        cubit_code = (
+            "class AuthCubit extends Cubit<AuthState> {\n"
+            "  AuthCubit(this._loginUseCase) : super(const AuthState.initial());\n"
+            "  final LoginUseCase _loginUseCase;\n\n"
+            "  Future<void> login(String email, String pass) async {\n"
+            "    emit(state.copyWith(isLoading: true));\n"
+            "    final result = await _loginUseCase(email, pass);\n"
+            "    result.fold(\n"
+            "      (failure) => emit(state.copyWith(isLoading: false, error: failure.message)),\n"
+            "      (user) => emit(state.copyWith(isLoading: false, user: user)),\n"
+            "    );\n"
+            "  }\n"
+            "}"
+        )
+        res_cubit = self.client.post(
+            "/chat",
+            json={
+                "message": "jelaskan cubit ini kerjanya gimana?",
+                "engine_mode": "classic",
+                "context": {
+                    "languageId": "dart",
+                    "fileName": "auth_cubit.dart",
+                    "selectedSnippets": [
+                        {
+                            "id": "auth_cubit.dart:1-14",
+                            "fileName": "auth_cubit.dart",
+                            "relativePath": "lib/features/auth/presentation/cubit/auth_cubit.dart",
+                            "languageId": "dart",
+                            "startLine": 1,
+                            "endLine": 14,
+                            "content": cubit_code,
+                        }
+                    ],
+                },
+            },
+        ).get_json()
+        self.assertIn("AuthCubit", res_cubit["answer"])
+        self.assertIn("Cubit", res_cubit["answer"])
+        self.assertIn("emit(", res_cubit["answer"])
+        self.assertIn("copyWith", res_cubit["answer"])
+        self.assertIn("fold", res_cubit["answer"])
+        self.assertIn("isClosed", res_cubit["answer"])
+
+        # 3. Pertanyaan umum Flutter Cubit / BLoC tanpa blok kode (dari Knowledge Base lokal)
+        res_kb = self.client.post(
+            "/chat",
+            json={
+                "message": "bedanya BlocBuilder, BlocListener, dan BlocConsumer di Flutter Cubit?",
+                "engine_mode": "classic",
+            },
+        ).get_json()
+        self.assertEqual(res_kb["status"], "ok")
+        self.assertIn("BlocBuilder", res_kb["answer"])
+        self.assertIn("BlocListener", res_kb["answer"])
+        self.assertIn("BlocConsumer", res_kb["answer"])
+
+        # 4. Template generator Flutter Cubit + Equatable
+        res_tpl = self.client.post(
+            "/chat",
+            json={
+                "message": "buat contoh cubit di flutter dengan equatable dan copywith",
+                "engine_mode": "classic",
+            },
+        ).get_json()
+        self.assertEqual(res_tpl["status"], "ok")
+        self.assertIn("extends Cubit<", res_tpl["code"])
+        self.assertIn("if (isClosed) return;", res_tpl["code"])
+
+        # 5. Diagnosa error runtime Flutter Cubit (Cannot emit new states after calling close)
+        res_err = self.client.post(
+            "/chat",
+            json={
+                "message": "kenapa error Bad state: Cannot emit new states after calling close di Cubit?",
+                "engine_mode": "classic",
+            },
+        ).get_json()
+        self.assertEqual(res_err["status"], "ok")
+        self.assertIn("isClosed", res_err["answer"])
+        self.assertIn("if (isClosed) return;", res_err["code"])
+
+    def test_20_phase1_browser_agent_real_recording_login_redaction_and_captcha_guard(self) -> None:
+        """Tahap 1: Verifikasi Browser Agent (Playwright+Chrome lokal), video .webm, audit Console/404, login aman + redaksi password, & rem CAPTCHA."""
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from browser_agent import redact_credentials
+
+        class _MockWebHandler(BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: object) -> None:  # noqa: D401
+                return
+
+            def do_GET(self) -> None:
+                if self.path == "/missing-api":
+                    self.send_response(404)
+                    self.end_headers()
+                    self.wfile.write(b"Not found")
+                    return
+                if self.path == "/dashboard":
+                    html_doc = (
+                        "<!DOCTYPE html><html lang='id'><head>"
+                        "<meta name='viewport' content='width=device-width'>"
+                        "<meta name='csrf-token' content='tok123'>"
+                        "<title>Dashboard Test</title>"
+                        "<style>:root { --tw-ring-color: #2563eb; }</style>"
+                        "<script type='module' src='/build/assets/app-demo.js'></script>"
+                        "</head><body class='bg-slate-50 rounded-lg'>"
+                        "<nav><a href='/reports'>Data Laporan</a><a href='/logout'>Logout</a></nav>"
+                        "<div class='apexcharts-canvas'></div>"
+                        "<h1>Selamat Datang Admin</h1><p>Login sukses di dashboard.</p></body></html>"
+                    )
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Server", "nginx/1.24.0")
+                    self.send_header("Set-Cookie", "laravel_session=demo_sess; Path=/")
+                    self.send_header("Set-Cookie", "XSRF-TOKEN=demo_xsrf; Path=/")
+                    self.end_headers()
+                    self.wfile.write(html_doc.encode("utf-8"))
+                    return
+                if self.path == "/reports":
+                    html_doc = (
+                        "<!DOCTYPE html><html lang='id'><head><title>Data Laporan</title></head>"
+                        "<body><table class='dataTable'><tr><td>Ok</td></tr></table></body></html>"
+                    )
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.end_headers()
+                    self.wfile.write(html_doc.encode("utf-8"))
+                    return
+                if self.path == "/build/assets/app-demo.js":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/javascript")
+                    self.end_headers()
+                    self.wfile.write(b"window.Alpine = {};")
+                    return
+                if self.path == "/captcha":
+                    html_doc = (
+                        "<!DOCTYPE html><html><head><title>Just a moment...</title></head>"
+                        "<body><h1>Verify you are human</h1><p>Cloudflare Turnstile security check.</p></body></html>"
+                    )
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.end_headers()
+                    self.wfile.write(html_doc.encode("utf-8"))
+                    return
+                # Halaman utama: form login + sengaja memicu console.error & HTTP 404
+                html_doc = (
+                    "<!DOCTYPE html><html><head><title>Login Demo App</title></head><body>"
+                    "<h1>Demo Web</h1>"
+                    "<form method='POST' action='/login'>"
+                    "<input type='email' name='email' />"
+                    "<input type='password' name='password' />"
+                    "<button type='submit'>Login</button></form>"
+                    "<script>console.error('Demo JS failure'); fetch('/missing-api');</script>"
+                    "</body></html>"
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(html_doc.encode("utf-8"))
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                self.send_response(302)
+                self.send_header("Location", "/dashboard")
+                self.end_headers()
+
+        srv = HTTPServer(("127.0.0.1", 0), _MockWebHandler)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            # 1. Uji redaksi password
+            self.assertNotIn("Rahasia123", redact_credentials("username: admin password: Rahasia123"))
+
+            # 2. Uji chat end-to-end Browser Agent dengan URL + login + video recording + HTML artifact
+            res = self.client.post(
+                "/chat",
+                json={
+                    "session_id": "test_browser_phase1",
+                    "message": f"coba analisis web ini http://127.0.0.1:{port}/ username: admin@demo.local password: RahasiaSuper123",
+                    "engine_mode": "classic",
+                    "browser_headless": True,
+                },
+            ).get_json()
+            self.assertEqual(res["status"], "ok")
+            self.assertEqual(res["analysis"]["intent"], "browser_audit")
+            audit = res["browser_audit"]
+            self.assertTrue(audit["ok"])
+            self.assertTrue(audit["login"]["submitted"])
+            self.assertIn("/dashboard", audit["final_url"])
+            self.assertGreaterEqual(len(audit["console_errors"]), 1)
+            self.assertGreaterEqual(len(audit["failed_requests"]), 1)
+            self.assertTrue(Path(audit["video_path"]).exists())
+            self.assertTrue(Path(audit["html_artifact_path"]).exists())
+            self.assertTrue(audit["screenshot_data_url"].startswith("data:image/"))
+            # Verifikasi Tech Stack Detector (Nginx, Laravel, Tailwind CSS, ApexCharts, Vite, DataTables) & eksplorasi aman /reports (bukan /logout!)
+            self.assertIn("Laravel", res["answer"])
+            self.assertIn("Nginx", res["answer"])
+            self.assertIn("Tailwind CSS", res["answer"])
+            self.assertIn("ApexCharts", res["answer"])
+            self.assertIn("Vite", res["answer"])
+            self.assertIn("DataTables", res["answer"])
+            visited_urls = [vp["url"] for vp in audit.get("visited_pages", [])]
+            self.assertTrue(any("/reports" in u for u in visited_urls))
+            self.assertFalse(any("/logout" in u for u in visited_urls))
+
+            # Pastikan password TIDAK PERNAH bocor ke memori Brain di disk!
+            sess_data = self.client.get("/brain/sessions/test_browser_phase1").get_json()
+            self.assertNotIn("RahasiaSuper123", str(sess_data))
+
+            # 3. Uji rem keamanan CAPTCHA (wajib berhenti & tandai captcha_detected=True tanpa bypass)
+            cap_res = self.client.post(
+                "/browser/audit",
+                json={
+                    "url": f"http://127.0.0.1:{port}/captcha",
+                    "session_id": "test_browser_phase1",
+                    "headless": True,
+                },
+            ).get_json()
+            self.assertTrue(cap_res["captcha_detected"])
+            self.assertIn("verifikasi", cap_res["markdown"].lower())
+
+            # 4. Endpoint daftar rekaman harus menampilkan sesi yang baru direkam
+            rec_list = self.client.get("/browser/recordings").get_json()
+            self.assertEqual(rec_list["status"], "ok")
+            self.assertGreaterEqual(len(rec_list["recordings"]), 1)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_21_phase2_autonomous_coding_agent_workspace_cli_and_search(self) -> None:
+        """Tahap 2: Verifikasi Autonomous Coding Agent (scan workspace Flutter/Python, grep simbol, CLI aman, & HTML artifact)."""
+        proj = self.tmp / "demo_flutter_cubit_app"
+        cubit_dir = proj / "lib" / "features" / "auth" / "presentation" / "cubit"
+        cubit_dir.mkdir(parents=True)
+        (proj / "pubspec.yaml").write_text("name: demo_app\ndependencies:\n  flutter_bloc: ^9.0.0\n", encoding="utf-8")
+        (cubit_dir / "auth_cubit.dart").write_text(
+            "class AuthCubit extends Cubit<AuthState> {\n  void loginUser() {}\n}\n",
+            encoding="utf-8",
+        )
+
+        # 1. Jalankan agent lewat /chat untuk scan + cari simbol AuthCubit + CLI aman
+        res = self.client.post(
+            "/chat",
+            json={
+                "session_id": "test_agent_phase2",
+                "message": "agent: audit proyek ini dan cari simbol AuthCubit di proyek ini",
+                "engine_mode": "classic",
+                "context": {"workspacePath": str(proj)},
+            },
+        ).get_json()
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["analysis"]["intent"], "coding_agent")
+        self.assertGreaterEqual(len(res["agent_steps"]), 2)
+        self.assertIn("Flutter / Dart", res["answer"])
+        self.assertIn("auth_cubit.dart", res["answer"])
+        self.assertTrue(Path(res["html_artifact_path"]).exists())
+
+        # 2. Jalankan /agent/run dengan proyek Python + CLI python3 --version (pasti exit 0)
+        py_proj = self.tmp / "demo_py_agent"
+        py_proj.mkdir()
+        (py_proj / "app.py").write_text("def greet():\n    return 'halo'\n", encoding="utf-8")
+        res_run = self.client.post(
+            "/agent/run",
+            json={
+                "goal": "Cek proyek Python lewat CLI",
+                "workspacePath": str(py_proj),
+                "cli_command": "python3 --version",
+                "search_term": "greet",
+            },
+        ).get_json()
+        self.assertEqual(res_run["status"], "ok")
+        self.assertTrue(res_run["cli_result"]["success"])
+        self.assertEqual(len(res_run["search_hits"]), 1)
+        self.assertEqual(res_run["search_hits"][0]["file"], "app.py")
+
+    def test_22_phase3_local_openai_compatible_engine_and_provider_probe(self) -> None:
+        """Tahap 3: Verifikasi Engine Opsi 3 (Local/LAN OpenAI-Compatible: LM Studio/llama.cpp/Ollama /v1) + probe lokal."""
+        import json as _json
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class _MockOpenAIHandler(BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: object) -> None:
+                return
+
+            def do_GET(self) -> None:
+                if self.path.endswith("/models"):
+                    payload = {"data": [{"id": "qwen2.5-coder-14b-local"}]}
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(_json.dumps(payload).encode("utf-8"))
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                payload = {
+                    "model": "qwen2.5-coder-14b-local",
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "Cubit sebaiknya mengecek `if (isClosed) return;` setelah `await`.\n\n```dart\nif (isClosed) return;\nemit(state.copyWith(isLoading: false));\n```",
+                            }
+                        }
+                    ],
+                }
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(_json.dumps(payload).encode("utf-8"))
+
+        srv = HTTPServer(("127.0.0.1", 0), _MockOpenAIHandler)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            base_url = f"http://127.0.0.1:{port}/v1"
+            # 1. Endpoint /providers/local mendeteksi server lokal kustom
+            probe = self.client.get(f"/providers/local?custom_url={base_url}").get_json()
+            self.assertEqual(probe["status"], "ok")
+            custom_p = next((p for p in probe["providers"] if p["id"] == "custom_openai_compat"), None)
+            self.assertIsNotNone(custom_p)
+            self.assertTrue(custom_p["running"])
+            self.assertIn("qwen2.5-coder-14b-local", custom_p["models"])
+
+            # 2. Chat memakai engine_mode="external_llm" menuju server lokal OpenAI-compatible
+            res = self.client.post(
+                "/chat",
+                json={
+                    "session_id": "test_phase3_local_server",
+                    "message": "jelaskan best practice emit setelah await di Flutter Cubit",
+                    "engine_mode": "external_llm",
+                    "external_llm_url": base_url,
+                    "external_llm_model": "qwen2.5-coder-14b-local",
+                },
+            ).get_json()
+            self.assertEqual(res["status"], "ok")
+            self.assertEqual(res["flags"]["engine_used"], "external_llm")
+            self.assertIn("isClosed", res["answer"])
+            self.assertIn("emit(state.copyWith", res["code"])
+            self.assertEqual(res["code_language"], "dart")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_23_unified_prompt_router_folders_markdown_tree_and_natural_agent(self) -> None:
+        """Verifikasi auto-routing prompt alami: bikin folder, struktur dari @PLAN.md, preset Flutter Cubit, rekaman browser, & scan proyek."""
+        ws = self.tmp / "scaffold_ws"
+        ws.mkdir(parents=True)
+
+        # 1. Bikin beberapa folder baru langsung dari prompt (tanpa Web Search!)
+        res_dir = self.client.post(
+            "/chat",
+            json={
+                "message": "buat folder baru components dan utils disini",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {"workspacePath": str(ws)},
+            },
+        ).get_json()
+        self.assertEqual(res_dir["status"], "ok")
+        self.assertEqual(res_dir["analysis"]["intent"], "create_structure")
+        self.assertFalse(res_dir["flags"]["online_docs_used"])
+        self.assertTrue((ws / "components").is_dir())
+        self.assertTrue((ws / "utils").is_dir())
+
+        # 2. Bikin struktur folder + file sesuai file @STRUKTUR.md (tree ASCII)
+        md_content = (
+            "# Struktur Fitur Auth\n"
+            "```text\n"
+            "lib/features/auth/\n"
+            "├── data/\n"
+            "│   └── models/\n"
+            "│       └── auth_model.dart\n"
+            "└── presentation/\n"
+            "    ├── cubit/\n"
+            "    │   ├── auth_cubit.dart\n"
+            "    │   └── auth_state.dart\n"
+            "    └── pages/\n"
+            "        └── auth_page.dart\n"
+            "```\n"
+        )
+        res_md = self.client.post(
+            "/chat",
+            json={
+                "message": "bikin struktur folder dan file sesuai @STRUKTUR.md",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {
+                    "workspacePath": str(ws),
+                    "attachedFiles": [
+                        {
+                            "fileName": "STRUKTUR.md",
+                            "relativePath": "STRUKTUR.md",
+                            "filePath": str(ws / "STRUKTUR.md"),
+                            "languageId": "markdown",
+                            "content": md_content,
+                        }
+                    ],
+                },
+            },
+        ).get_json()
+        self.assertEqual(res_md["status"], "ok")
+        self.assertEqual(res_md["analysis"]["intent"], "create_structure")
+        self.assertFalse(res_md["flags"]["online_docs_used"])
+        self.assertTrue((ws / "lib/features/auth/data/models").is_dir())
+        self.assertTrue((ws / "lib/features/auth/presentation/cubit").is_dir())
+        self.assertTrue((ws / "lib/features/auth/presentation/pages").is_dir())
+        staged_names = [p["file_name"] for p in res_md["proposed_changes"]]
+        self.assertIn("lib/features/auth/presentation/cubit/auth_cubit.dart", staged_names)
+        self.assertIn("lib/features/auth/presentation/cubit/auth_state.dart", staged_names)
+        cubit_prop = next(p for p in res_md["proposed_changes"] if p["file_name"].endswith("auth_cubit.dart"))
+        self.assertIn("extends Cubit<AuthState>", cubit_prop["code"])
+        self.assertIn("if (isClosed) return;", cubit_prop["code"])
+
+        # 3. Preset struktur folder Flutter Cubit Clean Architecture langsung dari prompt
+        res_preset = self.client.post(
+            "/chat",
+            json={
+                "message": "buat struktur folder fitur order flutter cubit",
+                "engine_mode": "classic",
+                "context": {"workspacePath": str(ws)},
+            },
+        ).get_json()
+        self.assertEqual(res_preset["analysis"]["intent"], "create_structure")
+        self.assertTrue((ws / "lib/features/order/domain/usecases").is_dir())
+        self.assertTrue((ws / "lib/features/order/presentation/pages/views").is_dir())
+
+        # 4. Prompt alami "lihat rekaman browser" & "scan proyek ini" (tanpa pilih menu atau ketik 'agent:')
+        res_rec = self.client.post(
+            "/chat",
+            json={"message": "lihat rekaman browser", "engine_mode": "classic", "online_docs_enabled": True},
+        ).get_json()
+        self.assertEqual(res_rec["analysis"]["intent"], "browser_recordings")
+        self.assertFalse(res_rec["flags"]["online_docs_used"])
+
+        res_scan = self.client.post(
+            "/chat",
+            json={
+                "message": "scan proyek ini",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {"workspacePath": str(ws)},
+            },
+        ).get_json()
+        self.assertEqual(res_scan["analysis"]["intent"], "coding_agent")
+        self.assertFalse(res_scan["flags"]["online_docs_used"])
+
+        # 5. Perintah santai tanpa kata 'file': "coba buat diki.js" (Web Search ON -> WAJIB buat file lokal, 0 Web Search!)
+        res_js = self.client.post(
+            "/chat",
+            json={
+                "message": "coba buat diki.js",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {"workspacePath": str(ws), "fileName": "try.json", "filePath": str(ws / "try.json")},
+            },
+        ).get_json()
+        self.assertEqual(res_js["status"], "ok")
+        self.assertEqual(res_js["analysis"]["intent"], "create_files")
+        self.assertFalse(res_js["flags"]["online_docs_used"])
+        self.assertEqual(res_js["web_references"], [])
+        self.assertEqual(len(res_js["proposed_changes"]), 1)
+        self.assertEqual(res_js["proposed_changes"][0]["file_name"], "diki.js")
+        self.assertEqual(res_js["proposed_changes"][0]["language"], "javascript")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
