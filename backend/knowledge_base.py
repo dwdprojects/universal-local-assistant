@@ -241,8 +241,11 @@ class KnowledgeBase:
         tags: list[str] | None = None,
         question_examples: list[str] | None = None,
         min_sdk_version: str = "",
+        max_sdk_version: str = "",
+        verified: bool = True,
+        source: str = "Self-Learned Knowledge Base",
     ) -> dict[str, Any]:
-        """Menambahkan entry hasil Self-Learning ke knowledge_base.json secara permanen."""
+        """Menambahkan entry hasil Self-Learning terverifikasi ke knowledge_base.json secara permanen."""
         with self._lock:
             norm_lang = (language or "general").strip().lower()
             norm_intent = (intent or "general_qa").strip().lower()
@@ -280,18 +283,48 @@ class KnowledgeBase:
                 "code_snippet": code_snippet,
                 "tags": list(tags or ["self_learned"]),
                 "min_sdk_version": min_sdk_version,
-                "source": "Self-Learned Knowledge Base",
+                "max_sdk_version": max_sdk_version,
+                "verified": bool(verified),
+                "stale": False,
+                "source": source,
             }
 
             self.entries.append(new_entry)
             self.data["entries"] = self.entries
-
-            # Simpan atomik ke disk (tulis ke file sementara lalu replace)
-            tmp_path = self.json_path.with_suffix(".json.tmp")
-            with tmp_path.open("w", encoding="utf-8") as fh:
-                json.dump(self.data, fh, indent=2, ensure_ascii=False)
-            tmp_path.replace(self.json_path)
-
-            # Rebuild indeks TF-IDF ringan agar entry baru langsung bisa dicari
+            self._save_atomic()
             self._build_index()
             return new_entry
+
+    def _save_atomic(self) -> None:
+        tmp_path = self.json_path.with_suffix(".json.tmp")
+        with tmp_path.open("w", encoding="utf-8") as fh:
+            json.dump(self.data, fh, indent=2, ensure_ascii=False)
+        tmp_path.replace(self.json_path)
+
+    def mark_stale_for_sdk_version(self, language: str, new_version: str) -> list[str]:
+        """Menandai entry KB sebagai `stale=True` bila `max_sdk_version < new_version`."""
+        with self._lock:
+            norm_lang = (language or "").strip().lower()
+            new_nums = tuple(int(x) for x in re.findall(r"\d+", new_version or "")[:3])
+            if not norm_lang or not new_nums:
+                return []
+            marked: list[str] = []
+            changed = False
+            for entry in self.entries:
+                if str(entry.get("language", "")).lower() != norm_lang:
+                    continue
+                max_v = str(entry.get("max_sdk_version") or "").strip()
+                if not max_v:
+                    continue
+                max_nums = tuple(int(x) for x in re.findall(r"\d+", max_v)[:3])
+                if max_nums and new_nums > max_nums:
+                    if not entry.get("stale"):
+                        entry["stale"] = True
+                        entry["stale_reason"] = f"SDK {norm_lang} naik ke {new_version} (> max_sdk_version {max_v})."
+                        changed = True
+                    marked.append(str(entry.get("id") or ""))
+            if changed:
+                self.data["entries"] = self.entries
+                self._save_atomic()
+                self._build_index()
+            return marked
