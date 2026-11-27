@@ -272,8 +272,10 @@ class LocalOllamaClient:
     ) -> dict[str, Any]:
         """Tahap 1 Vision Eye: meminta model Vision lokal (mis. moondream/qwen2.5vl) mendeskripsikan isi gambar."""
         started = time.monotonic()
+        is_moondream = "moondream" in (vision_model or "").lower()
+        target_side = 512 if is_moondream else 768
         cleaned_imgs = [
-            _downscale_image_b64_for_vision(b64, max_side=768)
+            _downscale_image_b64_for_vision(b64, max_side=target_side)
             for b64 in (images_base64 or [])[:2]
             if b64 and b64.strip()
         ]
@@ -281,13 +283,17 @@ class LocalOllamaClient:
             return {"ok": False, "error": "Tidak ada data gambar untuk diproses Vision LLM."}
 
         endpoint = f"{(ollama_url or self.base_url).rstrip('/')}/api/chat"
-        vision_prompt = (
-            "Look closely at this image and describe factually what you see in 3-5 clear sentences: "
-            "the main subject/objects, scenery or background, dominant colors, any UI layout/components "
-            "(if it is an app/website screenshot or design), and any visible text."
-        )
-        if user_question.strip():
-            vision_prompt += f" User question context: {user_question.strip()[:160]}"
+        # moondream2 sangat sensitif terhadap prompt panjang / kata "Question:" (bisa keluar token mentah "!!!IMAGE!!!")
+        if is_moondream:
+            vision_prompt = "Describe this image in detail."
+        else:
+            vision_prompt = (
+                "Describe factually what you see in this image: main objects, scene, colors, "
+                "UI layout/components (if it is an app or website screenshot), and any visible text."
+            )
+            if user_question.strip():
+                safe_q = user_question.strip().replace("Question:", "").replace("question:", "")[:120]
+                vision_prompt += f" Focus: {safe_q}"
 
         body = json.dumps(
             {
@@ -304,7 +310,7 @@ class LocalOllamaClient:
                 "options": {
                     "temperature": 0.1,
                     "num_ctx": 2048,
-                    "num_predict": 240,
+                    "num_predict": 200,
                 },
             }
         ).encode("utf-8")
@@ -320,8 +326,13 @@ class LocalOllamaClient:
                 data = json.loads(resp.read().decode("utf-8"))
                 desc = ((data.get("message") or {}).get("content") or "").strip()
                 elapsed_ms = int((time.monotonic() - started) * 1000)
-                if not desc:
-                    return {"ok": False, "vision_model": vision_model, "error": "Vision model mengembalikan deskripsi kosong."}
+                cleaned_alpha = re.sub(r"[^a-zA-Z0-9]+", "", desc)
+                if not desc or "!!!IMAGE!!!" in desc or len(cleaned_alpha) < 12:
+                    return {
+                        "ok": False,
+                        "vision_model": vision_model,
+                        "error": f"Vision model `{vision_model}` mengembalikan respons tidak valid ({desc[:40]!r}).",
+                    }
                 return {
                     "ok": True,
                     "vision_model": vision_model,
