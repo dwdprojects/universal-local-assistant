@@ -37,5 +37,68 @@
       "code_passed": 64
     },
     "total_kb_entries": 44
+  },
+  {
+    "run_at": "2026-11-27T15:58:39.293971+00:00",
+    "promoted_count": 15,
+    "promoted_ids": [
+      "oss_gh_kotlin_kosi_libs_kodein",
+      "oss_gh_swift_pointfreeco_swift_composable_architecture",
+      "oss_gh_go_oapi_codegen_oapi_codegen",
+      "official_rel_python_pydantic_v2_14_4",
+      "official_rel_javascript_express_v5_3_0",
+      "official_rel_typescript_next_js_v16_4_6",
+      "official_rel_typescript_typescript_v7_0_2",
+      "official_rel_java_spring_boot_v4_2_0",
+      "official_pubdev_flutter_bloc_9_1_2",
+      "official_pubdev_dio_5_11_1",
+      "official_pubdev_go_router_18_1_4",
+      "official_pubdev_equatable_3_0_0",
+      "official_pubdev_riverpod_3_5_0",
+      "official_pubdev_freezed_4_0_3",
+      "official_pypi_fastapi_0_165_0"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "dart",
+      "go",
+      "java",
+      "javascript",
+      "kotlin",
+      "python",
+      "swift",
+      "typescript"
+    ],
+    "sources": [
+      "GitHub OSS: kosi-libs/Kodein (MIT) - https://github.com/kosi-libs/Kodein",
+      "GitHub OSS: pointfreeco/swift-composable-architecture (MIT) - https://github.com/pointfreeco/swift-composable-architecture",
+      "GitHub OSS: oapi-codegen/oapi-codegen (Apache-2.0) - https://github.com/oapi-codegen/oapi-codegen",
+      "Official Release: Pydantic Official v2.14.4 (https://github.com/pydantic/pydantic/releases/tag/v2.14.4)",
+      "Official Release: Express.js Official v5.3.0 (https://github.com/expressjs/express/releases/tag/v5.3.0)",
+      "Official Release: Next.js Official v16.4.6 (https://github.com/vercel/next.js/releases/tag/v16.4.6)",
+      "Official Release: TypeScript Official v7.0.2 (https://github.com/microsoft/TypeScript/releases/tag/v7.0.2)",
+      "Official Release: Spring Boot Official v4.2.0 (https://github.com/spring-projects/spring-boot/releases/tag/v4.2.0)",
+      "Official pub.dev: flutter_bloc 9.1.2 (https://pub.dev/packages/flutter_bloc)",
+      "Official pub.dev: dio 5.11.1 (https://pub.dev/packages/dio)",
+      "Official pub.dev: go_router 18.1.4 (https://pub.dev/packages/go_router)",
+      "Official pub.dev: equatable 3.0.0 (https://pub.dev/packages/equatable)",
+      "Official pub.dev: riverpod 3.5.0 (https://pub.dev/packages/riverpod)",
+      "Official pub.dev: freezed 4.0.3 (https://pub.dev/packages/freezed)",
+      "Official PyPI: fastapi 0.165.0 (https://pypi.org/project/fastapi/)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0603,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 59,
+    "total_languages": 13
   }
 ]
