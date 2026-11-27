@@ -349,11 +349,11 @@ Lewati langkah ini jika Anda hanya ingin memakai **Opsi 1 (`Classic Local`)**.
 
 ## 6. Accuracy Engine, True Self-Learning Loop, Continuous GitHub Bot, & Brain Mode
 
-### Belajar Otomatis 24/7 di GitHub (Gratis via GitHub Actions, Tetap Jalan Saat Laptop Mati)
-- Workflow [`.github/workflows/continuous-learning.yml`](.github/workflows/continuous-learning.yml) berjalan otomatis setiap hari pukul **02:00 WIB** (dan bisa dipicu manual kapan saja di tab **Actions → Continuous Verified Knowledge Learning → Run workflow**).
+### Belajar Otomatis 24/7 Lintas Semua Bahasa di GitHub (Gratis via GitHub Actions, Tetap Jalan Saat Laptop Mati)
+- Workflow [`.github/workflows/continuous-learning.yml`](.github/workflows/continuous-learning.yml) berjalan otomatis **4x sehari setiap 6 jam** (`cron: '0 */6 * * *'`) dengan rotasi topik & halaman otomatis (dan bisa dipicu manual kapan saja di tab **Actions → Continuous Verified Knowledge Learning → Run workflow**).
 - Sumber konfigurasi ada di `backend/learning/harvester_sources.json` (tanpa perlu edit kode Python):
-  - **GitHub Open-Source Discovery**: menemukan proyek berlisensi permisif (`MIT`, `Apache-2.0`, `BSD`, `ISC`, `MPL-2.0`) per bahasa/topik lalu mengekstrak contoh kode nyata dari dokumentasi resminya.
-  - **Rilis Resmi & Registry**: GitHub Releases (`flutter/flutter`, `felangel/bloc`, `fastapi/fastapi`, `expressjs/express`, `golang/go`, `rust-lang/rust`, `JetBrains/kotlin`) + `pub.dev`, `PyPI`, `npm`, dan `crates.io`.
+  - **Polyglot GitHub Open-Source Discovery (20+ Bahasa + Any-Language Discovery)**: otomatis menemukan proyek open-source berlisensi permisif (`MIT`, `Apache-2.0`, `BSD`, `ISC`, `MPL-2.0`) lintas **semua bahasa pemrograman** (Dart/Flutter, Python, TypeScript, JavaScript, PHP/Laravel, Java/Spring, Kotlin, Swift, Go, Rust, C#, C/C++, Ruby, SQL, Bash, Elixir, Zig, HTML/CSS/Tailwind, Vue, Svelte, dll.) — bahasa baru otomatis didaftarkan ke `knowledge_base.json['languages']`.
+  - **Rilis Resmi & 6 Registry**: GitHub Releases 16 framework utama + `pub.dev`, `PyPI`, `npm`, `crates.io`, `Packagist` (PHP), dan `RubyGems` (Ruby).
 - **Anti-Poisoning Wajib**: setiap kandidat melewati filter injeksi, dedupe, `CodeVerifier` (cek sintaks/kompilasi sandbox), **`RegressionGate`** (100 kasus `golden_set.json`), serta unit test sebelum di-commit otomatis (atau via Pull Request jika `create_pr=true`).
 - **Auto-Pull Aman di Laptop Anda**: jalankan **`Universal Assistant: Pull Latest Knowledge from GitHub`** (atau aktifkan setting `universalAssistant.autoPullKnowledgeOnStart: true`) untuk menarik update dari GitHub dan menggabungkannya secara **non-destruktif** tanpa pernah menimpa entri lokal yang Anda ajarkan sendiri.
 

@@ -2170,6 +2170,147 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         preserved = next(e for e in kb.get_all_entries() if e["id"] == local_custom["id"])
         self.assertEqual(preserved["answer"], "Versi lokal pribadi yang diajarkan user.")
 
+    def test_33_polyglot_any_language_discovery_auto_register_and_registries(self) -> None:
+        """Verifikasi Polyglot Harvester: penemuan otomatis bahasa apa pun (PHP, Swift, Ruby), auto-register languages, Packagist/RubyGems, & CodeVerifier bash/css."""
+        import base64
+        from learning.ci_continuous_learn import run_continuous_learning_cycle
+        from learning.web_harvester import OpenSourceKnowledgeHarvester, normalize_language_name
+        from verification.code_verifier import CodeVerifier
+
+        # 1. Normalisasi lintas bahasa GitHub
+        self.assertEqual(normalize_language_name("C#"), "csharp")
+        self.assertEqual(normalize_language_name("C++"), "cpp")
+        self.assertEqual(normalize_language_name("Shell"), "bash")
+        self.assertEqual(normalize_language_name("Jupyter Notebook"), "python")
+
+        # 2. Verifikasi CodeVerifier untuk CSS & Bash
+        cv = CodeVerifier()
+        self.assertEqual(cv.verify(".card { display: flex; gap: 8px; }", "css").status, "passed")
+        self.assertEqual(cv.verify(".card { display: flex;", "css").status, "failed")
+        self.assertEqual(cv.verify("#!/usr/bin/env bash\necho 'hello'\n", "bash").status, "passed")
+
+        # 3. Any-language dynamic discovery (Swift + Ruby + PHP) + Packagist + RubyGems -> auto-register bahasa baru!
+        swift_readme = base64.b64encode(
+            (
+                "# SwiftFlowDemo\n\n## Usage\n\n"
+                "```swift\n"
+                "import SwiftUI\n\n"
+                "struct ContentView: View {\n"
+                "    var body: some View { Text(\"Hello SwiftUI\") }\n"
+                "}\n"
+                "```\n"
+            ).encode("utf-8")
+        ).decode("ascii")
+        php_readme = base64.b64encode(
+            (
+                "# CleanPhpRouter\n\n## Example\n\n"
+                "```php\n"
+                "<?php\n"
+                "function greetUser(string $name): string {\n"
+                "    return 'Hello ' . $name;\n"
+                "}\n"
+                "```\n"
+            ).encode("utf-8")
+        ).decode("ascii")
+
+        mock_cfg = self.tmp / "polyglot_sources.json"
+        mock_cfg.write_text(
+            json.dumps(
+                {
+                    "allowed_oss_licenses": ["MIT", "Apache-2.0"],
+                    "limits": {"max_new_entries_per_run": 10, "rotate_pages": 3},
+                    "dynamic_any_language_discovery": {
+                        "enabled": True,
+                        "per_query": 4,
+                        "queries": ["stars:>=1000 archived:false"],
+                    },
+                    "github_discovery_topics": [],
+                    "official_github_releases": [],
+                    "official_registries": {
+                        "packagist": ["laravel/framework"],
+                        "rubygems": ["rails"],
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        def fake_polyglot_http(url: str, _headers: dict[str, str]):
+            if "api.github.com/search/repositories" in url:
+                return {
+                    "items": [
+                        {
+                            "full_name": "swift-oss/swiftflow-demo",
+                            "name": "swiftflow-demo",
+                            "language": "Swift",
+                            "html_url": "https://github.com/swift-oss/swiftflow-demo",
+                            "description": "Declarative SwiftUI navigation flow helper.",
+                            "stargazers_count": 3200,
+                            "archived": False,
+                            "fork": False,
+                            "disabled": False,
+                            "license": {"spdx_id": "Apache-2.0"},
+                            "topics": ["swift", "swiftui", "ios"],
+                        },
+                        {
+                            "full_name": "php-oss/clean-php-router",
+                            "name": "clean-php-router",
+                            "language": "PHP",
+                            "html_url": "https://github.com/php-oss/clean-php-router",
+                            "description": "Lightweight PHP 8 HTTP router.",
+                            "stargazers_count": 2100,
+                            "archived": False,
+                            "fork": False,
+                            "disabled": False,
+                            "license": {"spdx_id": "MIT"},
+                            "topics": ["php", "router", "api"],
+                        },
+                    ]
+                }
+            if "/repos/swift-oss/swiftflow-demo/readme" in url:
+                return {"content": swift_readme}
+            if "/repos/php-oss/clean-php-router/readme" in url:
+                return {"content": php_readme}
+            if "repo.packagist.org/p2/laravel/framework.json" in url:
+                return {
+                    "packages": {
+                        "laravel/framework": [
+                            {"version": "v11.35.0", "description": "The Laravel Framework for web artisans."}
+                        ]
+                    }
+                }
+            if "rubygems.org/api/v1/gems/rails.json" in url:
+                return {
+                    "version": "8.0.1",
+                    "info": "Full-stack web application framework in Ruby.",
+                }
+            return None
+
+        harvester = OpenSourceKnowledgeHarvester(
+            sources_path=mock_cfg,
+            http_get_json=fake_polyglot_http,
+            rotation_seed=2,
+        )
+        res = run_continuous_learning_cycle(
+            kb_path=self.kb_copy,
+            templates_dir=self.templates_copy,
+            golden_set_path=BACKEND_DIR / "eval" / "golden_set.json",
+            history_path=self.tmp / "poly_hist.json",
+            harvester=harvester,
+            max_new_entries=10,
+            dry_run=False,
+        )
+        self.assertTrue(res["ok"])
+        self.assertIn("oss_gh_swift_swift_oss_swiftflow_demo", res["promoted_ids"])
+        self.assertIn("oss_gh_php_php_oss_clean_php_router", res["promoted_ids"])
+        self.assertIn("official_packagist_laravel_framework_v11_35_0", res["promoted_ids"])
+        self.assertIn("official_rubygems_rails_8_0_1", res["promoted_ids"])
+
+        # Verifikasi bahasa baru (`swift`, `php`, `ruby`) otomatis terdaftar di knowledge_base.json!
+        updated_kb = json.loads(self.kb_copy.read_text(encoding="utf-8"))
+        for lang_id in ("swift", "php", "ruby"):
+            self.assertIn(lang_id, updated_kb["languages"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
