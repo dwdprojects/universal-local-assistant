@@ -5,6 +5,7 @@
  */
 
 import { ChildProcess, spawn } from 'child_process';
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -143,9 +144,17 @@ export class BackendManager {
     }
 
     try {
+      const sessionToken = crypto.randomBytes(24).toString('hex');
+      this.apiClient.setAuthToken(sessionToken);
       this.proc = spawn(pythonBin, [serverScript], {
         cwd: backendDir,
-        env: { ...process.env, PYTHONUNBUFFERED: '1', ULA_HOST: host, ULA_PORT: port },
+        env: {
+          ...process.env,
+          PYTHONUNBUFFERED: '1',
+          ULA_HOST: host,
+          ULA_PORT: port,
+          ULA_API_TOKEN: sessionToken,
+        },
         shell: false,
       });
 
@@ -160,6 +169,7 @@ export class BackendManager {
       this.proc.on('error', (err: Error) => {
         this.outputChannel.appendLine(`[ERROR] Gagal menjalankan Python backend: ${err.message}`);
         this.proc = null;
+        this.apiClient.setAuthToken(null);
         this.setState('stopped');
       });
 
@@ -168,6 +178,7 @@ export class BackendManager {
           `[INFO] Proses backend berhenti (code=${code ?? 'null'}, signal=${signal ?? 'null'}).`
         );
         this.proc = null;
+        this.apiClient.setAuthToken(null);
         this.setState('stopped');
       });
 
@@ -225,6 +236,7 @@ export class BackendManager {
     }, 2500);
 
     this.proc = null;
+    this.apiClient.setAuthToken(null);
     this.setState('stopped');
     vscode.window.showInformationMessage('Backend Universal Assistant telah dihentikan.');
   }

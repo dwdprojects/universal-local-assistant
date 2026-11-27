@@ -1,0 +1,6 @@
+# Dependensi Opsional Backend (OCR & Browser Automation)
+# Pasang bila membutuhkan OCR screenshot lokal (RapidOCR) atau Browser Agent (Playwright):
+#   pip install -r backend/requirements-optional.txt
+#   playwright install chromium
+rapidocr-onnxruntime==1.4.4
+playwright==1.65.2

@@ -113,7 +113,6 @@ class FromScratchProvider(BrainProvider):
         evidence: list[RetrievedEvidence],
     ) -> BrainAnswer:
         extracted_vars = context.get("extracted_vars") or {}
-        active_sdk_version = str(context.get("active_sdk_version") or "").strip()
         language_hint = str(context.get("language") or "plaintext").strip() or "plaintext"
 
         grounded = self.grounder.compose(

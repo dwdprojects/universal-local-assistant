@@ -25,11 +25,13 @@ backend/data/local_pc_index.db-wal
 backend/data/calibration.json
 backend/data/brain_mode.json
 backend/data/execution.log
+backend/data/execution.log.*
 backend/data/*.sqlite*
 
 # Node.js & hasil build VS Code Extension
 extension/node_modules/
 extension/out/
+extension/dist/
 extension/*.vsix
 *.vsix
 .vscode-test/

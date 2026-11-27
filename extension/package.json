@@ -38,7 +38,7 @@
     "onCommand:universalAssistant.showVersions",
     "onCommand:universalAssistant.whatsNew"
   ],
-  "main": "./out/extension.js",
+  "main": "./dist/extension.js",
   "contributes": {
     "viewsContainers": {
       "secondarySidebar": [
@@ -211,7 +211,10 @@
       "properties": {
         "universalAssistant.brainMode": {
           "type": "string",
-          "enum": ["from_scratch", "local_llm"],
+          "enum": [
+            "from_scratch",
+            "local_llm"
+          ],
           "default": "from_scratch",
           "description": "Mode otak utama: from_scratch (default, 0% model pre-trained, 0% jaringan AI, grounding + abstain ketat) atau local_llm (opt-in, memakai LLM open-weight lokal via Ollama / llama.cpp di atas bukti terindeks)."
         },
@@ -256,7 +259,13 @@
         },
         "universalAssistant.engineMode": {
           "type": "string",
-          "enum": ["auto", "classic", "hybrid_llm", "external_llm", "compare"],
+          "enum": [
+            "auto",
+            "classic",
+            "hybrid_llm",
+            "external_llm",
+            "compare"
+          ],
           "default": "auto",
           "description": "Flag mode mesin: auto (Rekomendasi: tool instan + otomatis eskalasi ke AI Lokal Ollama untuk coding Flutter/Web/Backend & penalaran bebas), classic (0% LLM), hybrid_llm (selalu Ollama), external_llm (Server Lokal/LAN LM Studio/llama.cpp/GPU LAN), atau compare."
         },
@@ -299,9 +308,10 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p ./",
-    "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run check-types && node esbuild.js --production",
+    "check-types": "tsc --noEmit",
+    "compile": "npm run check-types && node esbuild.js",
+    "watch": "node esbuild.js --watch",
     "package": "vsce package --allow-missing-repository"
   },
   "dependencies": {
@@ -311,7 +321,7 @@
     "@types/node": "^20.17.0",
     "@types/vscode": "^1.85.0",
     "@vscode/vsce": "^3.2.2",
+    "esbuild": "^0.28.2",
     "typescript": "^5.7.3"
   }
 }
-

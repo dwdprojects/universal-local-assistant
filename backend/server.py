@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import atexit
 import base64
+import hmac
 import os
 import re
 import time
@@ -121,10 +122,14 @@ def create_app(
     kb_path: str | Path | None = None,
     db_path: str | Path | None = None,
     templates_dir: str | Path | None = None,
+    api_token: str | None = None,
 ) -> Flask:
     """Factory aplikasi Flask agar mudah dijalankan maupun diuji otomatis."""
     app = Flask(__name__)
     started_at = time.time()
+    effective_token = (
+        api_token if api_token is not None else os.environ.get("ULA_API_TOKEN", "")
+    ).strip()
 
     # CORS dibatasi hanya untuk origin VS Code webview dan localhost (Bagian 3.6)
     CORS(
@@ -135,11 +140,32 @@ def create_app(
                     "vscode-webview://*",
                     "http://127.0.0.1:*",
                     "http://localhost:*",
-                ]
+                ],
+                "allow_headers": ["Content-Type", "X-ULA-Token"],
             }
         },
         supports_credentials=False,
     )
+
+    if effective_token:
+
+        @app.before_request
+        def _verify_local_api_token() -> Any:
+            if request.method == "OPTIONS" or request.path == "/health":
+                return None
+            provided = (request.headers.get("X-ULA-Token") or "").strip()
+            if not provided or not hmac.compare_digest(provided, effective_token):
+                return (
+                    jsonify(
+                        {
+                            "status": "error",
+                            "error": "Unauthorized: header X-ULA-Token tidak valid atau tidak disertakan.",
+                            "solution": "Mulai ulang backend melalui VS Code Extension atau kirim header X-ULA-Token yang sesuai dengan ULA_API_TOKEN.",
+                        }
+                    ),
+                    401,
+                )
+            return None
 
     # Inisialisasi seluruh komponen lokal (100% offline)
     resolved_db_path = Path(db_path) if db_path else (DATA_DIR / "index.db")
@@ -2998,6 +3024,7 @@ def create_app(
                 "service": "Universal Local Coding Assistant",
                 "offline_mode": True,
                 "external_ai_calls": False,
+                "auth_enabled": bool(effective_token),
                 "uptime_seconds": round(time.time() - started_at, 2),
                 "nlp": {
                     "model_trained": nlp.is_trained,
@@ -3829,5 +3856,17 @@ if __name__ == "__main__":
     threading.Thread(target=_startup_maintenance, daemon=True, name="ula-maintenance").start()
     # Mulai pemindaian inkremental data lokal PC di latar belakang (non-blocking, 100% offline & aman)
     ula_ctx["pc_indexer"].start_background_scan()
-    print(f"[Universal Local Coding Assistant] Backend berjalan lokal di http://{host}:{port}", flush=True)
-    flask_app.run(host=host, port=port, debug=False, threaded=True)
+    try:
+        from waitress import serve as waitress_serve
+
+        print(
+            f"[Universal Local Coding Assistant] Backend berjalan lokal (Waitress WSGI) di http://{host}:{port}",
+            flush=True,
+        )
+        waitress_serve(flask_app, host=host, port=port, threads=8, channel_timeout=180)
+    except ImportError:
+        print(
+            f"[Universal Local Coding Assistant] Backend berjalan lokal (Flask fallback) di http://{host}:{port}",
+            flush=True,
+        )
+        flask_app.run(host=host, port=port, debug=False, threaded=True)

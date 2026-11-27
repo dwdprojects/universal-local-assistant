@@ -1,12 +1,10 @@
-# Dependensi Backend - Universal Local Coding Assistant
-# 100% Lokal & Offline - Tanpa Library AI/LLM Eksternal
+# Dependensi Inti Backend - Universal Local Coding Assistant (ringan & lintas OS)
+# Dependensi opsional berat (OCR gambar & Browser Agent) ada di `requirements-optional.txt`.
 Flask==3.1.0
 flask-cors==5.0.1
+waitress==3.0.2
 scikit-learn==1.6.1
 rapidfuzz==3.12.2
 Jinja2==3.1.6
 watchdog==6.0.0
 Pillow==11.1.0
-rapidocr-onnxruntime==1.4.4
-playwright==1.65.2
-

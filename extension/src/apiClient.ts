@@ -619,16 +619,31 @@ export class BackendApiError extends Error {
 }
 
 export class ApiClient {
+  private authToken: string | null = process.env.ULA_API_TOKEN?.trim() || null;
+
+  public setAuthToken(token: string | null): void {
+    const cleaned = (token || '').trim();
+    this.authToken = cleaned || null;
+  }
+
+  public getAuthToken(): string | null {
+    return this.authToken;
+  }
+
   private getClient(timeoutOverrideMs?: number): AxiosInstance {
     const config = vscode.workspace.getConfiguration('universalAssistant');
     const baseURL = config.get<string>('backendUrl', 'http://127.0.0.1:5000').replace(/\/+$/, '');
     const timeout = timeoutOverrideMs ?? config.get<number>('requestTimeoutMs', 15000);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (this.authToken) {
+      headers['X-ULA-Token'] = this.authToken;
+    }
     return axios.create({
       baseURL,
       timeout,
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers,
     });
   }
 
