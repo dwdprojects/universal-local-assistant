@@ -1302,19 +1302,50 @@ def create_app(
                         )
                         if vis_res.get("ok"):
                             vis_desc = str(vis_res["description"]).strip()
+                            img_display_name = (
+                                str(image_analyses[0].get("file_name") or "gambar")
+                                if image_analyses
+                                else "gambar"
+                            )
                             if image_analyses:
                                 image_analyses[0]["vision_description"] = vis_desc
                                 image_analyses[0]["vision_model"] = eff_ollama_model
-                            rag_parts.insert(
-                                0,
-                                f"PENGAMATAN VISUAL GAMBAR (dilihat langsung oleh model Vision lokal `{eff_ollama_model}` — "
-                                f"WAJIB jadikan fakta utama untuk menjawab dalam Bahasa Indonesia yang alami dan membantu coding bila diminta):\n"
-                                f"{vis_desc}",
-                            )
+
+                            # Singkirkan blok OCR kosong yang sering mendistraksi LLM 3B dari deskripsi visual utama
+                            filtered_rag = [
+                                rp for rp in rag_parts
+                                if not ("Teks OCR: (tidak ada teks yang terbaca)" in rp and not ocr_chunks)
+                            ]
+                            if not wants_code_from_media and is_image_read:
+                                img_meta_note = ""
+                                if image_analyses and image_analyses[0].get("ok"):
+                                    ia0 = image_analyses[0]
+                                    img_meta_note = (
+                                        f" (format {ia0.get('format', '-')}, {ia0.get('width')}x{ia0.get('height')} px"
+                                        + (f", OCR: {' ; '.join(ocr_chunks)[:240]}" if ocr_chunks else "")
+                                        + ")"
+                                    )
+                                stage2_user_msg = (
+                                    f"Jawab pertanyaan pengguna berikut dalam Bahasa Indonesia yang alami dan jelas "
+                                    f"berdasarkan HASIL PENGLIHATAN VISUAL di bawah ini. "
+                                    f"Fokus menjelaskan objek, suasana, atau elemen tampilan yang benar-benar terlihat di gambar "
+                                    f"`{img_display_name}`{img_meta_note}.\n\n"
+                                    f"HASIL PENGLIHATAN VISUAL ({eff_ollama_model}):\n{vis_desc}\n\n"
+                                    f"Pertanyaan pengguna: {safe_message_for_memory or effective_query}"
+                                )
+                                stage2_rag = "\n\n".join(filtered_rag)
+                            else:
+                                filtered_rag.insert(
+                                    0,
+                                    f"HASIL PENGLIHATAN VISUAL GAMBAR `{img_display_name}` ({eff_ollama_model}):\n{vis_desc}",
+                                )
+                                stage2_user_msg = safe_message_for_memory or effective_query
+                                stage2_rag = "\n\n".join(filtered_rag)
+
                             llm_res = ollama_client.generate(
-                                user_message=safe_message_for_memory or effective_query,
+                                user_message=stage2_user_msg,
                                 model=ollama_model,
-                                rag_context="\n\n".join(rag_parts),
+                                rag_context=stage2_rag,
                                 ollama_url=ollama_url,
                                 history=[] if is_file_inspect else session_mem.get("recent_messages", []),
                                 num_ctx=int(hw_inference_profile.get("num_ctx", 2048)),
