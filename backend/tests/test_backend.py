@@ -1869,6 +1869,286 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         self.assertFalse(bm_off["uses_pretrained_model"])
         self.assertTrue(bm_off["isolation_guard"]["isolated"])
 
+    def test_30_local_snippet_direct_editor_with_fuzzy_typo_and_file_splice(self) -> None:
+        """Verifikasi edit langsung potongan Ctrl+L ('ubah Memuat try.josn... menjadi : OK Memuat try.json....') dengan toleransi typo & splice file utuh."""
+        html_file = self.tmp / "index.html"
+        lines = [
+            "<!DOCTYPE html>",
+            "<html lang='id'>",
+            "<head><title>Demo</title></head>",
+            "<body>",
+        ] + [f"  <!-- line {i} -->" for i in range(5, 28)] + [
+            "  <main class=\"card\">",
+            "    <h1>index.html</h1>",
+            "    <pre id=\"output\">Memuat try.json...</pre>",
+            "  </main>",
+            "</body>",
+            "</html>",
+        ]
+        html_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        snippet_text = "\n".join(lines[27:31])  # L28-L31
+
+        # 1. Perintah persis dari screenshot user (termasuk typo 'try.josn...' & titik dua ':') + Web Search ON
+        res = self.client.post(
+            "/chat",
+            json={
+                "message": "ubah Memuat try.josn... menjadi : OK Memuat try.json....",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {
+                    "fileName": "index.html",
+                    "filePath": str(html_file),
+                    "languageId": "html",
+                    "selectedSnippets": [
+                        {
+                            "id": f"{html_file}:28-31",
+                            "fileName": "index.html",
+                            "relativePath": "index.html",
+                            "filePath": str(html_file),
+                            "languageId": "html",
+                            "startLine": 28,
+                            "endLine": 31,
+                            "content": snippet_text,
+                        }
+                    ],
+                },
+            },
+        ).get_json()
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["analysis"]["intent"], "edit_selection")
+        self.assertEqual(res["verified_status"], "verified")
+        self.assertFalse(res["flags"]["online_docs_used"])
+        self.assertIsNotNone(res["proposed_change"])
+        self.assertEqual(res["proposed_change"]["action_hint"], "modify")
+        self.assertTrue(res["proposed_change"]["replace_full"])
+        self.assertEqual(res["proposed_change"]["explicit_target_file"], str(html_file))
+        # Hasil code harus berisi FILE UTUH yang sudah disisipkan tepat di L28-L31!
+        self.assertIn("<!DOCTYPE html>", res["code"])
+        self.assertIn("<pre id=\"output\">OK Memuat try.json....</pre>", res["code"])
+        self.assertNotIn(">Memuat try.json...<", res["code"])
+        self.assertIn("</html>", res["code"])
+
+        # 2. Pertanyaan penjelasan biasa pada snippet tetap masuk explain_selection (tidak dibajak editor)
+        res_exp = self.client.post(
+            "/chat",
+            json={
+                "message": "bagian ini berfungsi untuk apa ?",
+                "engine_mode": "classic",
+                "context": {
+                    "selectedSnippets": [
+                        {
+                            "id": f"{html_file}:28-31",
+                            "fileName": "index.html",
+                            "relativePath": "index.html",
+                            "filePath": str(html_file),
+                            "languageId": "html",
+                            "startLine": 28,
+                            "endLine": 31,
+                            "content": snippet_text,
+                        }
+                    ]
+                },
+            },
+        ).get_json()
+        self.assertEqual(res_exp["analysis"]["intent"], "explain_selection")
+        self.assertIsNone(res_exp["proposed_change"])
+
+    def test_31_continuous_harvester_oss_extraction_verification_and_regression_gate(self) -> None:
+        """Verifikasi Continuous Learning CLI: panen GitHub OSS (filter lisensi + kode valid) + Official Release/Registry -> lolos CodeVerifier & RegressionGate."""
+        import base64
+        from learning.ci_continuous_learn import run_continuous_learning_cycle
+        from learning.web_harvester import OpenSourceKnowledgeHarvester
+
+        good_readme = base64.b64encode(
+            (
+                "# UltraJsonDemo\n\n## Usage\n\n"
+                "```python\n"
+                "import json\n\n"
+                "def load_demo_payload(raw: str) -> dict:\n"
+                "    return json.loads(raw)\n"
+                "```\n"
+            ).encode("utf-8")
+        ).decode("ascii")
+        broken_readme = base64.b64encode(
+            (
+                "# BrokenPyRepo\n\n## Usage\n\n"
+                "```python\n"
+                "def broken_syntax(:\n    return [\n"
+                "```\n"
+            ).encode("utf-8")
+        ).decode("ascii")
+
+        def fake_http_get_json(url: str, _headers: dict[str, str]):
+            if "api.github.com/search/repositories" in url:
+                return {
+                    "items": [
+                        {
+                            "full_name": "oss-org/ultra-json-demo",
+                            "name": "ultra-json-demo",
+                            "html_url": "https://github.com/oss-org/ultra-json-demo",
+                            "description": "Fast clean Python JSON loader helper library.",
+                            "stargazers_count": 1500,
+                            "archived": False,
+                            "fork": False,
+                            "disabled": False,
+                            "license": {"spdx_id": "MIT"},
+                            "topics": ["python", "json", "parser"],
+                        },
+                        {
+                            "full_name": "oss-org/gpl-blocked-repo",
+                            "name": "gpl-blocked-repo",
+                            "html_url": "https://github.com/oss-org/gpl-blocked-repo",
+                            "description": "Should be skipped due to non-permissive GPL license.",
+                            "stargazers_count": 900,
+                            "archived": False,
+                            "fork": False,
+                            "disabled": False,
+                            "license": {"spdx_id": "GPL-3.0"},
+                            "topics": ["python"],
+                        },
+                        {
+                            "full_name": "oss-org/broken-py-demo",
+                            "name": "broken-py-demo",
+                            "html_url": "https://github.com/oss-org/broken-py-demo",
+                            "description": "Has broken syntax code that CodeVerifier must reject.",
+                            "stargazers_count": 800,
+                            "archived": False,
+                            "fork": False,
+                            "disabled": False,
+                            "license": {"spdx_id": "Apache-2.0"},
+                            "topics": ["python"],
+                        },
+                    ]
+                }
+            if "/repos/oss-org/ultra-json-demo/readme" in url:
+                return {"content": good_readme}
+            if "/repos/oss-org/broken-py-demo/readme" in url:
+                return {"content": broken_readme}
+            if "/releases/latest" in url and "fastapi/fastapi" in url:
+                return {
+                    "tag_name": "0.115.6",
+                    "html_url": "https://github.com/fastapi/fastapi/releases/tag/0.115.6",
+                    "published_at": "2026-11-20T00:00:00Z",
+                    "body": "Improves Pydantic v2 OpenAPI schema generation and dependency injection performance.",
+                }
+            if "pypi.org/pypi/httpx/json" in url:
+                return {
+                    "info": {
+                        "version": "0.28.1",
+                        "summary": "The next generation async HTTP client for Python.",
+                        "requires_python": ">=3.9",
+                    }
+                }
+            return None
+
+        harvester = OpenSourceKnowledgeHarvester(http_get_json=fake_http_get_json)
+        hist_file = self.tmp / "learning_history.json"
+        res = run_continuous_learning_cycle(
+            kb_path=self.kb_copy,
+            templates_dir=self.templates_copy,
+            golden_set_path=BACKEND_DIR / "eval" / "golden_set.json",
+            history_path=hist_file,
+            harvester=harvester,
+            languages=["python"],
+            max_new_entries=10,
+            dry_run=False,
+        )
+        self.assertTrue(res["ok"])
+        # MIT repo + Official FastAPI release + PyPI httpx dipromosikan; GPL dilewati; broken syntax ditolak CodeVerifier!
+        self.assertIn("oss_gh_python_oss_org_ultra_json_demo", res["promoted_ids"])
+        self.assertIn("official_rel_python_fastapi_0_115_6", res["promoted_ids"])
+        self.assertIn("official_pypi_httpx_0_28_1", res["promoted_ids"])
+        self.assertNotIn("oss_gh_python_oss_org_gpl_blocked_repo", res["promoted_ids"])
+        self.assertTrue(any(r["id"] == "oss_gh_python_oss_org_broken_py_demo" for r in res["rejected_code"]))
+        self.assertTrue(hist_file.exists())
+        self.assertEqual(res["regression_metrics"]["hallucination_rate"], 0.0)
+
+    def test_32_conversation_context_resolver_and_remote_knowledge_merge(self) -> None:
+        """Verifikasi kontinuitas percakapan multi-giliran ('nyambung') & non-destructive merge dari GitHub remote."""
+        from learning.remote_sync import merge_remote_kb_data
+
+        sid = "test_coherent_turns"
+        # 1. Giliran 1: Tanya Flutter Login Cubit
+        t1 = self.client.post(
+            "/chat",
+            json={
+                "session_id": sid,
+                "message": "buat halaman login flutter pakai cubit dengan validasi",
+                "engine_mode": "classic",
+            },
+        ).get_json()
+        self.assertEqual(t1["analysis"]["language"], "dart")
+        self.assertIn("LoginCubit", t1["code"])
+
+        # 2. Giliran 2: Pertanyaan lanjutan singkat TANPA mengulang kata 'dart'/'flutter' -> tetap nyambung ke Dart!
+        t2 = self.client.post(
+            "/chat",
+            json={
+                "session_id": sid,
+                "message": "jelaskan bagian cubit dan bloc nya",
+                "engine_mode": "classic",
+            },
+        ).get_json()
+        self.assertEqual(t2["analysis"]["language"], "dart")
+        self.assertTrue(t2["analysis"].get("followup_context_used"))
+        self.assertFalse(t2["abstained"])
+        self.assertIn("Cubit", t2["answer"])
+
+        # 3. Non-destructive merge dari remote GitHub: entri baru masuk, entri self_learned lokal TIDAK ditimpa!
+        kb = self.app.extensions["ula"]["kb"]
+        local_custom = kb.add_entry(
+            question="cara pakai internal_sdk_perusahaan di python",
+            answer="Versi lokal pribadi yang diajarkan user.",
+            language="python",
+            intent="general_qa",
+            tags=["self_learned"],
+            verified=True,
+        )
+        remote_payload = {
+            "languages": {"zig": {"display_name": "Zig", "file_ext": ".zig"}},
+            "entries": [
+                {
+                    "id": local_custom["id"],
+                    "language": "python",
+                    "intent": "general_qa",
+                    "question_examples": ["cara pakai internal_sdk_perusahaan di python"],
+                    "keywords": ["internal_sdk_perusahaan"],
+                    "answer": "Versi remote yang TIDAK boleh menimpa self_learned lokal!",
+                    "verified": True,
+                },
+                {
+                    "id": "oss_remote_new_verified_01",
+                    "language": "python",
+                    "intent": "http_request",
+                    "question_examples": ["cara pakai httpx async client di python"],
+                    "keywords": ["httpx", "async", "http", "python"],
+                    "answer": "Gunakan `httpx.AsyncClient()` untuk request HTTP asinkron modern di Python.",
+                    "code_snippet": "import httpx\n\nasync def fetch(url: str) -> int:\n    async with httpx.AsyncClient() as c:\n        return (await c.get(url)).status_code",
+                    "tags": ["continuous_learned", "github_oss"],
+                    "verified": True,
+                    "source": "GitHub OSS: encode/httpx (BSD-3-Clause)",
+                },
+                {
+                    "id": "remote_unverified_blocked",
+                    "language": "python",
+                    "intent": "general_qa",
+                    "question_examples": ["unverified"],
+                    "keywords": ["unverified"],
+                    "answer": "Tidak terverifikasi.",
+                    "verified": False,
+                },
+            ],
+        }
+        m_res = merge_remote_kb_data(kb, remote_payload)
+        self.assertTrue(m_res["ok"])
+        self.assertIn("oss_remote_new_verified_01", m_res["added_ids"])
+        self.assertNotIn("remote_unverified_blocked", m_res["added_ids"])
+        self.assertEqual(m_res["skipped_unverified"], 1)
+        self.assertIn("zig", m_res["added_languages"])
+        # Pastikan entri self_learned lokal user tetap utuh 100%!
+        preserved = next(e for e in kb.get_all_entries() if e["id"] == local_custom["id"])
+        self.assertEqual(preserved["answer"], "Versi lokal pribadi yang diajarkan user.")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -75,6 +75,19 @@ Dokumen ini menjelaskan arsitektur, alur data langkah demi langkah, contoh konkr
   - Menyimpan konfigurasi di `data/brain_mode.json` (default `"from_scratch"`).
   - Menyediakan `check_from_scratch_isolation()` yang memverifikasi tidak ada library pre-trained (`transformers`, `torch`, `llama_cpp`, `openai`, dll.) di `sys.modules` saat mode `from_scratch`.
 
+### F. `backend/snippet_editor.py` — Deterministic Local Snippet & File Direct Editor
+- `is_edit_selection_request(message)`: Membedakan perintah edit (`ubah`, `ganti`, `replace`, `hapus`, `edit`, `perbaiki`) dari pertanyaan penjelasan (`berfungsi untuk apa`, `jelaskan`) agar potongan kode terpilih (`Ctrl+L`, mis. `index.html#L28-31`) tidak salah diarahkan ke `explain_selection`.
+- `try_edit_selected_snippets()` & `try_edit_file_content()`:
+  - Mendukung pola `ubah/ganti/replace <LAMA> menjadi/jadi/ke/with <BARU>`, `hapus <TARGET>`, serta ubah tag HTML (`h1`, `p`, `pre`, `button`, dll.) & properti CSS (`color`, `background`, `padding`, dll.).
+  - Menggunakan pencocokan 3 lapis: **Exact** → **Case-insensitive** → **Fuzzy (`rapidfuzz` >= 75%)** untuk mentoleransi typo kecil seperti `Memuat try.josn...` → `Memuat try.json...`.
+- `splice_snippet_into_file()`: Menyisipkan hasil edit tepat pada baris `startLine..endLine` file asli di disk (dengan proteksi file sensitif) sehingga VS Code langsung menampilkan kartu **MODIFIED Diff + Accept/Reject** tanpa menimpa baris lain di file.
+
+### G. Continuous Learning 24/7 via GitHub Actions & Kontinuitas Multi-Giliran
+- `accuracy/context_resolver.py` (`ConversationContextResolver`): Mendeteksi pertanyaan lanjutan (`lanjutkan`, `tambahkan`, `ubah jadi ...`, `bagian itu`, `yang tadi`) dan memperkaya query retrieval + konteks RAG dari memori sesi `BrainManager` (termasuk `last_code_excerpt`) agar percakapan multi-giliran tetap koheren (*nyambung*).
+- `learning/harvester_sources.json` & `learning/web_harvester.py` (`OpenSourceKnowledgeHarvester`): Konfigurasi dinamis (tanpa edit Python) untuk memanen pola kode dari repositori GitHub Open-Source berlisensi permisif (`MIT`, `Apache-2.0`, `BSD`, `ISC`, `MPL-2.0`), rilis GitHub resmi (`flutter/flutter`, `felangel/bloc`, `fastapi/fastapi`, `expressjs/express`, `golang/go`, `rust-lang/rust`, `JetBrains/kotlin`), serta registry resmi (`pub.dev`, `PyPI`, `npm`, `crates.io`). Dilengkapi filter anti prompt-injection & kode berbahaya.
+- `learning/ci_continuous_learn.py` & `.github/workflows/continuous-learning.yml`: Dijalankan gratis oleh GitHub Actions setiap hari pukul 02:00 WIB (atau manual lewat *Run workflow*) walau laptop mati. Setiap kandidat wajib lolos dedupe + `CodeVerifier` + `RegressionGate` (100 kasus golden set) + unit tests sebelum di-commit ke `knowledge_base.json` & dicatat ke `eval/learning_history.json`.
+- `learning/remote_sync.py` (`RemoteKnowledgeSyncer` → `POST /sync/pull-remote`): Menarik `knowledge_base.json` terbaru dari `origin/main` via `git fetch` + `git show` lalu menggabungkannya secara **non-destruktif** (tidak pernah menimpa entri `self_learned` lokal milik user dan bebas konflik merge!).
+
 ---
 
 ## 2. Alur Langkah Demi Langkah

@@ -305,6 +305,7 @@ Lewati langkah ini jika Anda hanya ingin memakai **Opsi 1 (`Classic Local`)**.
 | `GET` | `/templates` | Daftar template Jinja2 hasil auto-discovery |
 | `POST` | `/generate` | Render template tertentu dengan variabel kustom |
 | `POST` | `/sync` | Jalankan Local Knowledge Sync (deteksi versi + scan SDK/package/docs) |
+| `POST` | `/sync/pull-remote` | Tarik & gabungkan pengetahuan terverifikasi terbaru hasil GitHub Actions dari `origin/main` secara non-destruktif |
 | `GET` | `/versions` | Cek versi SDK terinstall vs versi terakhir diindeks |
 | `GET` | `/whatsnew` | Ringkasan changelog, breaking changes, & API `@Deprecated` |
 | `GET` / `POST` | `/brain/stats`, `/brain/sessions`, `/brain/clear`, `/brain/record-accept` | Manajemen memori sesi lokal & pembersih cache |
@@ -342,10 +343,19 @@ Lewati langkah ini jika Anda hanya ingin memakai **Opsi 1 (`Classic Local`)**.
 22. `Universal Assistant: Show Accuracy Metrics`
 23. `Universal Assistant: Show Learning Report`
 24. `Universal Assistant: Toggle Brain Mode (from_scratch / local_llm)`
+25. `Universal Assistant: Pull Latest Knowledge from GitHub`
 
 ---
 
-## 6. Accuracy Engine, True Self-Learning Loop, & Brain Mode
+## 6. Accuracy Engine, True Self-Learning Loop, Continuous GitHub Bot, & Brain Mode
+
+### Belajar Otomatis 24/7 di GitHub (Gratis via GitHub Actions, Tetap Jalan Saat Laptop Mati)
+- Workflow [`.github/workflows/continuous-learning.yml`](.github/workflows/continuous-learning.yml) berjalan otomatis setiap hari pukul **02:00 WIB** (dan bisa dipicu manual kapan saja di tab **Actions → Continuous Verified Knowledge Learning → Run workflow**).
+- Sumber konfigurasi ada di `backend/learning/harvester_sources.json` (tanpa perlu edit kode Python):
+  - **GitHub Open-Source Discovery**: menemukan proyek berlisensi permisif (`MIT`, `Apache-2.0`, `BSD`, `ISC`, `MPL-2.0`) per bahasa/topik lalu mengekstrak contoh kode nyata dari dokumentasi resminya.
+  - **Rilis Resmi & Registry**: GitHub Releases (`flutter/flutter`, `felangel/bloc`, `fastapi/fastapi`, `expressjs/express`, `golang/go`, `rust-lang/rust`, `JetBrains/kotlin`) + `pub.dev`, `PyPI`, `npm`, dan `crates.io`.
+- **Anti-Poisoning Wajib**: setiap kandidat melewati filter injeksi, dedupe, `CodeVerifier` (cek sintaks/kompilasi sandbox), **`RegressionGate`** (100 kasus `golden_set.json`), serta unit test sebelum di-commit otomatis (atau via Pull Request jika `create_pr=true`).
+- **Auto-Pull Aman di Laptop Anda**: jalankan **`Universal Assistant: Pull Latest Knowledge from GitHub`** (atau aktifkan setting `universalAssistant.autoPullKnowledgeOnStart: true`) untuk menarik update dari GitHub dan menggabungkannya secara **non-destruktif** tanpa pernah menimpa entri lokal yang Anda ajarkan sendiri.
 
 ### Definisi Jujur "Belajar Sendiri" (True Self-Learning)
 Di proyek ini, **"belajar sendiri"** berarti **akumulasi pengetahuan terverifikasi + perbaikan indeks retrieval (BM25/TF-IDF) dan classifier dari feedback pengguna**, **BUKAN** pelatihan ulang bobot neural atau peningkatan kemampuan menalar generatif.
