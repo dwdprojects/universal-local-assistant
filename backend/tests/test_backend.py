@@ -31,6 +31,8 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="ula_test_"))
         self.kb_copy = self.tmp / "knowledge_base.json"
         shutil.copy(BACKEND_DIR / "knowledge_base.json", self.kb_copy)
+        if (BACKEND_DIR / "knowledge").is_dir():
+            shutil.copytree(BACKEND_DIR / "knowledge", self.tmp / "knowledge")
         self.templates_copy = self.tmp / "templates"
         shutil.copytree(BACKEND_DIR / "templates", self.templates_copy)
         self.db_path = self.tmp / "index.db"
@@ -2639,6 +2641,102 @@ class UniversalAssistantBackendTest(unittest.TestCase):
                 "FastAPI adalah web framework modern berbasis Python.",
             )
         )
+
+    def test_37_sharded_jsonl_corpus_canonical_upsert_and_retention_cap(self) -> None:
+        """Verifikasi arsitektur sharding per bahasa (knowledge/<lang>.jsonl), canonical version upsert, & batas retensi."""
+        from knowledge_base import KnowledgeBase, canonical_entry_key
+        from learning.remote_sync import merge_remote_kb_data
+
+        kb = self.app.extensions["ula"]["kb"]
+        stats0 = kb.get_shard_stats()
+        self.assertGreater(stats0["core_entries"], 20)
+        self.assertGreater(stats0["sharded_entries"], 10)
+        self.assertTrue((self.tmp / "knowledge" / "python.jsonl").exists())
+        self.assertTrue((self.tmp / "knowledge" / "dart.jsonl").exists())
+
+        # 1. Manifest knowledge_base.json HANYA menyimpan entri inti/self_learned (tidak membengkak oleh continuous_learned!)
+        manifest = json.loads(self.kb_copy.read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("storage_format"), "manifest_plus_jsonl_shards_v1")
+        manifest_ids = {str(e.get("id") or "") for e in manifest.get("entries", [])}
+        self.assertFalse(any(eid.startswith(("oss_", "official_")) for eid in manifest_ids))
+
+        # 2. Canonical Upsert: update versi package resmi (fastapi 0.165.0 -> 0.166.0) mengganti in-place tanpa menumpuk!
+        v1 = {
+            "id": "official_pypi_demo_pkg_1_0_0",
+            "language": "python",
+            "intent": "general_qa",
+            "keywords": ["demo_pkg", "python"],
+            "question_examples": ["versi terbaru demo_pkg di python"],
+            "answer": "demo_pkg versi 1.0.0.",
+            "code_snippet": "",
+            "tags": ["official_registry", "continuous_learned", "pypi"],
+            "verified": True,
+            "source": "Official PyPI: demo_pkg 1.0.0 (https://pypi.org/project/demo_pkg/)",
+        }
+        v2 = {
+            **v1,
+            "id": "official_pypi_demo_pkg_2_0_0",
+            "answer": "demo_pkg versi 2.0.0 terbaru.",
+            "source": "Official PyPI: demo_pkg 2.0.0 (https://pypi.org/project/demo_pkg/)",
+        }
+        self.assertEqual(canonical_entry_key(v1), canonical_entry_key(v2))
+        kb.upsert_entries([v1])
+        res_up = kb.upsert_entries([v2])
+        self.assertIn("official_pypi_demo_pkg_2_0_0", res_up["replaced_ids"])
+        all_ids = {str(e.get("id") or "") for e in kb.get_all_entries()}
+        self.assertNotIn("official_pypi_demo_pkg_1_0_0", all_ids)
+        self.assertIn("official_pypi_demo_pkg_2_0_0", all_ids)
+
+        # 3. Batas retensi per bahasa: cap 25 untuk zig -> evict OSS terlama, sementara self_learned user 100% aman!
+        user_entry = kb.add_entry(
+            question="cara alloc arena di zig",
+            answer="Gunakan std.heap.ArenaAllocator.",
+            language="zig",
+            tags=["self_learned"],
+        )
+        bulk_oss = [
+            {
+                "id": f"oss_gh_zig_org_repo_{i}",
+                "language": "zig",
+                "intent": "general_qa",
+                "keywords": ["zig", f"repo{i}"],
+                "question_examples": [f"contoh zig repo {i}"],
+                "answer": f"Pola Zig #{i}.",
+                "code_snippet": "",
+                "tags": ["oss_github", "continuous_learned"],
+                "verified": True,
+                "source": f"GitHub OSS: org/repo_{i}",
+            }
+            for i in range(30)
+        ]
+        cap_res = kb.upsert_entries(bulk_oss, max_per_language=22)
+        self.assertEqual(len(cap_res["evicted_ids"]), 8)
+        self.assertEqual(cap_res["shard_stats"]["shards_by_language"]["zig"], 22)
+        reloaded = KnowledgeBase(self.kb_copy)
+        reloaded_ids = {str(e.get("id") or "") for e in reloaded.get_all_entries()}
+        self.assertIn(user_entry["id"], reloaded_ids)
+
+        # 4. Remote merge mendukung shard JSONL secara non-destruktif
+        m_res = merge_remote_kb_data(
+            reloaded,
+            {"entries": [], "languages": {}},
+            remote_shard_entries=[
+                {
+                    "id": "oss_gh_ruby_remote_demo",
+                    "language": "ruby",
+                    "intent": "general_qa",
+                    "keywords": ["ruby", "remote_demo"],
+                    "question_examples": ["contoh ruby remote demo"],
+                    "answer": "Demo Ruby dari remote shard.",
+                    "tags": ["oss_github", "continuous_learned"],
+                    "verified": True,
+                    "source": "GitHub OSS: remote/demo",
+                }
+            ],
+        )
+        self.assertTrue(m_res["ok"])
+        self.assertIn("oss_gh_ruby_remote_demo", m_res["added_ids"])
+        self.assertTrue((self.tmp / "knowledge" / "ruby.jsonl").exists())
 
 
 if __name__ == "__main__":
