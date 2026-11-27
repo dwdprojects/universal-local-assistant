@@ -2,14 +2,14 @@ name: Continuous Verified Knowledge Learning
 
 on:
   schedule:
-    # Berjalan otomatis setiap hari pukul 02:00 WIB (19:00 UTC) walau laptop mati
-    - cron: '0 19 * * *'
+    # Berjalan otomatis 4x sehari (setiap 6 jam) walau laptop mati — 100% gratis di GitHub Actions
+    - cron: '0 */6 * * *'
   workflow_dispatch:
     inputs:
       max_entries:
         description: 'Maksimal entri pengetahuan baru per siklus (1-30)'
         required: false
-        default: '10'
+        default: '15'
       languages:
         description: 'Filter bahasa dipisah koma (kosongkan untuk semua bahasa)'
         required: false
@@ -59,7 +59,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          MAX_ENTRIES="${{ github.event.inputs.max_entries || '10' }}"
+          MAX_ENTRIES="${{ github.event.inputs.max_entries || '15' }}"
           LANG_FILTER="${{ github.event.inputs.languages || '' }}"
           python backend/learning/ci_continuous_learn.py --max-entries "$MAX_ENTRIES" --languages "$LANG_FILTER"
 
@@ -68,7 +68,7 @@ jobs:
           python -m unittest backend/tests/test_backend.py \
             -k test_01 -k test_02 -k test_03 -k test_05 -k test_06 \
             -k test_25 -k test_26 -k test_27 -k test_28 -k test_29 \
-            -k test_30 -k test_31 -k test_32 -v
+            -k test_30 -k test_31 -k test_32 -k test_33 -v
 
       - name: Check for verified knowledge updates
         id: changes

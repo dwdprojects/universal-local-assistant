@@ -34,9 +34,55 @@ from accuracy.calibration import ConfidenceCalibrator
 from db_manager import IndexDatabase
 from eval.regression_gate import RegressionGate
 from knowledge_base import KnowledgeBase
-from learning.web_harvester import OpenSourceKnowledgeHarvester
+from learning.web_harvester import OpenSourceKnowledgeHarvester, normalize_language_name
 from template_engine import TemplateEngine
 from verification.code_verifier import CodeVerifier
+
+
+_AUTO_LANG_REGISTRY: dict[str, dict[str, Any]] = {
+    "php": {"display_name": "PHP", "file_ext": ".php", "run_cmd": "php {file}", "project_cmd": "composer init", "keywords": ["php", "laravel", "composer", "symfony", "artisan"], "comment_prefix": "//"},
+    "java": {"display_name": "Java", "file_ext": ".java", "run_cmd": "java {file}", "project_cmd": "mvn archetype:generate", "keywords": ["java", "spring", "spring boot", "maven", "gradle", "jvm"], "comment_prefix": "//"},
+    "csharp": {"display_name": "C# (.NET)", "file_ext": ".cs", "run_cmd": "dotnet run", "project_cmd": "dotnet new console -n {name}", "keywords": ["csharp", "c#", "dotnet", "aspnet", "linq"], "comment_prefix": "//"},
+    "cpp": {"display_name": "C++", "file_ext": ".cpp", "run_cmd": "g++ {file} -o app && ./app", "project_cmd": "cmake", "keywords": ["cpp", "c++", "cmake", "stl", "std::"], "comment_prefix": "//"},
+    "c": {"display_name": "C", "file_ext": ".c", "run_cmd": "gcc {file} -o app && ./app", "project_cmd": "make", "keywords": ["clang", "gcc", "malloc", "struct", "pointer"], "comment_prefix": "//"},
+    "swift": {"display_name": "Swift", "file_ext": ".swift", "run_cmd": "swift {file}", "project_cmd": "swift package init", "keywords": ["swift", "swiftui", "ios", "xcode", "uikit"], "comment_prefix": "//"},
+    "ruby": {"display_name": "Ruby", "file_ext": ".rb", "run_cmd": "ruby {file}", "project_cmd": "rails new {name}", "keywords": ["ruby", "rails", "gem", "bundler", "sinatra"], "comment_prefix": "#"},
+    "sql": {"display_name": "SQL", "file_ext": ".sql", "run_cmd": "", "project_cmd": "", "keywords": ["sql", "postgresql", "mysql", "sqlite", "select", "join"], "comment_prefix": "--"},
+    "bash": {"display_name": "Bash / Shell", "file_ext": ".sh", "run_cmd": "bash {file}", "project_cmd": "", "keywords": ["bash", "shell", "linux", "sh", "grep", "awk"], "comment_prefix": "#"},
+    "elixir": {"display_name": "Elixir", "file_ext": ".ex", "run_cmd": "elixir {file}", "project_cmd": "mix new {name}", "keywords": ["elixir", "phoenix", "genserver", "otp", "mix"], "comment_prefix": "#"},
+    "zig": {"display_name": "Zig", "file_ext": ".zig", "run_cmd": "zig run {file}", "project_cmd": "zig init", "keywords": ["zig", "comptime", "allocator"], "comment_prefix": "//"},
+    "lua": {"display_name": "Lua", "file_ext": ".lua", "run_cmd": "lua {file}", "project_cmd": "", "keywords": ["lua", "luajit", "neovim"], "comment_prefix": "--"},
+    "scala": {"display_name": "Scala", "file_ext": ".scala", "run_cmd": "scala {file}", "project_cmd": "sbt new", "keywords": ["scala", "sbt", "akka", "zio"], "comment_prefix": "//"},
+    "vue": {"display_name": "Vue.js", "file_ext": ".vue", "run_cmd": "npm run dev", "project_cmd": "npm create vue@latest", "keywords": ["vue", "vuejs", "nuxt", "pinia"], "comment_prefix": "//"},
+    "svelte": {"display_name": "Svelte", "file_ext": ".svelte", "run_cmd": "npm run dev", "project_cmd": "npx sv create", "keywords": ["svelte", "sveltekit"], "comment_prefix": "//"},
+    "docker": {"display_name": "Docker", "file_ext": ".dockerfile", "run_cmd": "docker build .", "project_cmd": "", "keywords": ["docker", "dockerfile", "compose", "container"], "comment_prefix": "#"},
+}
+
+
+def _auto_register_languages(kb: KnowledgeBase, promoted_entries: list[dict[str, Any]]) -> list[str]:
+    """Otomatis mendaftarkan bahasa pemrograman baru ke `knowledge_base.json['languages']` tanpa edit kode."""
+    langs_map = dict(kb.data.get("languages") or {})
+    added_langs: list[str] = []
+    for entry in promoted_entries:
+        lang = normalize_language_name(entry.get("language"))
+        if not lang or lang in ("general", "unknown") or lang in langs_map:
+            continue
+        preset = _AUTO_LANG_REGISTRY.get(lang)
+        if preset:
+            langs_map[lang] = dict(preset)
+        else:
+            langs_map[lang] = {
+                "display_name": lang.upper() if len(lang) <= 3 else lang.replace("_", " ").title(),
+                "file_ext": f".{lang}",
+                "run_cmd": "",
+                "project_cmd": "",
+                "keywords": [lang],
+                "comment_prefix": "//",
+            }
+        added_langs.append(lang)
+    if added_langs:
+        kb.data["languages"] = langs_map
+    return added_langs
 
 
 def _is_duplicate_of_existing(cand: dict[str, Any], existing_entries: list[dict[str, Any]]) -> bool:
@@ -159,14 +205,16 @@ def run_continuous_learning_cycle(
                         }
                     )
 
-    # Tahap 3: Atomic commit ke knowledge_base.json & simpan audit log ke learning_history.json
+    # Tahap 3: Atomic commit ke knowledge_base.json & auto-register bahasa baru + audit log
     promoted_ids: list[str] = []
+    newly_registered_languages: list[str] = []
     if approved and not dry_run:
         entries_list = list(kb.data.get("entries", []))
         for item in approved:
             entries_list.append(item)
             promoted_ids.append(str(item["id"]))
         kb.data["entries"] = entries_list
+        newly_registered_languages = _auto_register_languages(kb, approved)
         kb._save_atomic()
 
         # Simpan ringkasan audit di eval/learning_history.json (terlacak di git agar tren terlihat nyata)
@@ -183,14 +231,17 @@ def run_continuous_learning_cycle(
                 "run_at": datetime.now(timezone.utc).isoformat(),
                 "promoted_count": len(promoted_ids),
                 "promoted_ids": promoted_ids,
+                "newly_registered_languages": newly_registered_languages,
+                "languages_covered": sorted({str(it.get("language") or "general") for it in approved}),
                 "sources": [str(it.get("source") or "") for it in approved],
                 "metrics_after": final_gate_report.get("candidate_metrics", {}),
                 "total_kb_entries": len(entries_list),
+                "total_languages": len(kb.data.get("languages") or {}),
             }
         )
         resolved_hist.parent.mkdir(parents=True, exist_ok=True)
         resolved_hist.write_text(
-            json.dumps(history_records[-100:], indent=2, ensure_ascii=False) + "\n",
+            json.dumps(history_records[-150:], indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
     elif approved and dry_run:
@@ -202,6 +253,7 @@ def run_continuous_learning_cycle(
         "harvested_total": len(raw_candidates),
         "promoted_count": len(promoted_ids),
         "promoted_ids": promoted_ids,
+        "newly_registered_languages": newly_registered_languages,
         "skipped_duplicates": len(skipped_duplicates),
         "rejected_code": rejected_code,
         "quarantined_regression": quarantined_regression,
@@ -243,6 +295,10 @@ def main() -> int:
                     f"`abstain_accuracy={m.get('abstain_accuracy')}`, "
                     f"`hallucination_rate={m.get('hallucination_rate')}`, "
                     f"`code_pass_rate={m.get('code_pass_rate')}`"
+                )
+            if result.get("newly_registered_languages"):
+                lines.append(
+                    f"- **Bahasa baru terdaftar otomatis**: `{', '.join(result['newly_registered_languages'])}`"
                 )
             if result.get("promoted_ids"):
                 lines.append("\n### Entri Baru Dipromosikan:")

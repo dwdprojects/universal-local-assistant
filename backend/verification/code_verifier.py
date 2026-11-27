@@ -87,8 +87,15 @@ class CodeVerifier:
         if not raw:
             return CodeVerificationResult("not_testable", lang, "none", "Tidak ada potongan kode untuk diverifikasi.", 0)
 
-        if lang in ("plaintext", "markdown", "md", "text", "bash", "sh"):
+        if lang in ("plaintext", "markdown", "md", "text"):
             return CodeVerificationResult("not_testable", lang, "none", f"Bahasa '{lang}' tidak memerlukan kompilasi.", 0)
+
+        if lang == "css":
+            opens = raw.count("{")
+            closes = raw.count("}")
+            if opens == 0 or opens != closes:
+                return CodeVerificationResult("failed", "css", "css_brace_check", f"Kurung kurawal CSS tidak seimbang ({{={opens}, }}={closes}).", int((time.monotonic() - started) * 1000))
+            return CodeVerificationResult("passed", "css", "css_brace_check", "Sintaks blok CSS seimbang.", int((time.monotonic() - started) * 1000))
 
         if lang == "json":
             try:
@@ -235,6 +242,25 @@ class CodeVerifier:
                     log,
                     int((time.monotonic() - started) * 1000),
                 )
+
+            if lang == "php":
+                php_bin = shutil.which("php")
+                if not php_bin:
+                    return CodeVerificationResult("not_testable", "php", "php -l", "Binary `php` tidak ditemukan di PATH.", int((time.monotonic() - started) * 1000))
+                wrapped_php = raw if "<?php" in raw else f"<?php\n{raw}\n"
+                target = tmp / "snippet.php"
+                target.write_text(wrapped_php, encoding="utf-8")
+                ok, log = self._run_cmd([php_bin, "-l", str(target)], tmp)
+                return CodeVerificationResult("passed" if ok else "failed", "php", "php -l", log, int((time.monotonic() - started) * 1000))
+
+            if lang in ("bash", "sh", "shell"):
+                bash_bin = shutil.which("bash")
+                if not bash_bin:
+                    return CodeVerificationResult("not_testable", "bash", "bash -n", "Binary `bash` tidak ditemukan di PATH.", int((time.monotonic() - started) * 1000))
+                target = tmp / "snippet.sh"
+                target.write_text(raw + "\n", encoding="utf-8")
+                ok, log = self._run_cmd([bash_bin, "-n", str(target)], tmp)
+                return CodeVerificationResult("passed" if ok else "failed", "bash", "bash -n", log, int((time.monotonic() - started) * 1000))
 
         return CodeVerificationResult(
             "not_testable",
