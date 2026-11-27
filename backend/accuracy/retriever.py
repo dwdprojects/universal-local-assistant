@@ -25,6 +25,7 @@ from rapidfuzz import fuzz
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from accuracy.query_expansion import expand_query_acronyms
 from db_manager import IndexDatabase
 from knowledge_base import GENERIC_QUERY_STOPWORDS, KnowledgeBase
 
@@ -422,7 +423,9 @@ class HybridRetriever:
         q_clean = (query or "").strip()
         if not q_clean:
             return []
-        q_low = q_clean.lower()
+        q_expanded, acronym_pairs = expand_query_acronyms(q_clean)
+        q_low = q_expanded.lower()
+        q_orig_low = q_clean.lower()
         q_toks = _content_tokens(q_low)
         norm_lang = language.lower().strip() if language and language != "unknown" else None
         norm_intent = intent.lower().strip() if intent else None
@@ -442,8 +445,9 @@ class HybridRetriever:
 
         if corpus_items and vectorizer is not None and tfidf_matrix is not None:
             topic_toks = _topic_tokens(q_low)
-            topic_query = " ".join(topic_toks) if topic_toks else q_clean
-            bm25_sparse = bm25.score_sparse(q_clean)
+            orig_topic_toks = _topic_tokens(q_orig_low)
+            topic_query = " ".join(topic_toks) if topic_toks else q_expanded
+            bm25_sparse = bm25.score_sparse(q_expanded)
             tfidf_scores = cosine_similarity(vectorizer.transform([topic_query]), tfidf_matrix).flatten()
 
             n = len(corpus_items)
@@ -500,7 +504,9 @@ class HybridRetriever:
             }
 
             user_var_toks = {m.group(1).lower() for m in _USER_VAR_CONTEXT_RE.finditer(q_clean)} if topic_toks else set()
-            eval_topics = ([tok for tok in topic_toks if tok not in user_var_toks] or topic_toks) if topic_toks else []
+            base_eval_source = orig_topic_toks or topic_toks
+            eval_topics = ([tok for tok in base_eval_source if tok not in user_var_toks] or base_eval_source) if base_eval_source else []
+            acronym_exp_map = {acr: _topic_tokens(exp) for acr, exp in acronym_pairs}
 
             for idx in candidate_indices:
                 it = corpus_items[idx]
@@ -522,7 +528,12 @@ class HybridRetriever:
                 # dan kecocokan topik lemah -> turunkan skor agar gerbang ABSTAIN bekerja jujur!
                 if eval_topics:
                     doc_low = it["doc_text"].lower()
-                    matched_topics = [tok for tok in eval_topics if tok in doc_low]
+                    matched_topics = [
+                        tok
+                        for tok in eval_topics
+                        if tok in doc_low
+                        or any(exp_t in doc_low for exp_t in acronym_exp_map.get(tok, ()))
+                    ]
                     topic_cov = len(matched_topics) / len(eval_topics)
                     unknown_entities = [
                         tok
@@ -530,6 +541,7 @@ class HybridRetriever:
                         if bm25.doc_freqs.get(tok, 0) == 0
                         and len(tok) >= 6
                         and tok not in doc_low
+                        and not any(exp_t in doc_low for exp_t in acronym_exp_map.get(tok, ()))
                     ]
                     if len(matched_topics) == 0 and b_sc <= 0.0 and t_sc < 0.14:
                         content_sc *= 0.18

@@ -47,6 +47,8 @@
     { "language": "php", "query": "topic:php language:php stars:>=800", "intent_hint": "general_qa", "per_page": 3 },
     { "language": "java", "query": "topic:spring-boot language:java stars:>=500", "intent_hint": "http_request", "per_page": 3 },
     { "language": "kotlin", "query": "topic:jetpack-compose language:kotlin stars:>=300", "intent_hint": "create_ui", "per_page": 3 },
+    { "language": "kotlin", "query": "topic:kotlin-multiplatform language:kotlin stars:>=300", "intent_hint": "general_qa", "per_page": 3 },
+    { "language": "kotlin", "query": "topic:compose-multiplatform language:kotlin stars:>=300", "intent_hint": "create_ui", "per_page": 3 },
     { "language": "kotlin", "query": "topic:ktor language:kotlin stars:>=200", "intent_hint": "http_request", "per_page": 3 },
     { "language": "swift", "query": "topic:swiftui language:swift stars:>=500", "intent_hint": "create_ui", "per_page": 3 },
     { "language": "go", "query": "topic:golang topic:rest-api language:go stars:>=400", "intent_hint": "http_request", "per_page": 3 },
@@ -75,6 +77,7 @@
     { "repo": "golang/go", "language": "go", "label": "Go Official" },
     { "repo": "rust-lang/rust", "language": "rust", "label": "Rust Official" },
     { "repo": "JetBrains/kotlin", "language": "kotlin", "label": "Kotlin Official" },
+    { "repo": "JetBrains/compose-multiplatform", "language": "kotlin", "label": "Compose Multiplatform Official" },
     { "repo": "dotnet/aspnetcore", "language": "csharp", "label": "ASP.NET Core Official" },
     { "repo": "rails/rails", "language": "ruby", "label": "Ruby on Rails Official" },
     { "repo": "tailwindlabs/tailwindcss", "language": "css", "label": "Tailwind CSS Official" }

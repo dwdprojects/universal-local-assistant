@@ -237,13 +237,19 @@ class ChatOrchestrator:
 
         if brain_ans.abstained:
             index_stats = db.get_stats()
-            hint_sync = ""
-            if index_stats["symbols_count"] == 0:
-                hint_sync = (
-                    "\n\nTip: Indeks SDK lokal Anda masih kosong. Jalankan perintah "
-                    "**Universal Assistant: Sync Knowledge** agar asisten dapat mencari "
-                    "API dan dokumentasi langsung dari SDK di komputer Anda."
+            hint_parts: list[str] = []
+            if norm_mode == "classic" and not online_docs_enabled:
+                hint_parts.append(
+                    "Tip: Ubah mode **`Classic` → `Auto` / `Ollama`** untuk menjawab topik apa pun secara offline "
+                    "dengan LLM lokal, aktifkan **`Web Search`**, atau ketik `pelajari link https://...` untuk "
+                    "menyimpan dokumentasi baru ke KB offline."
                 )
+            if index_stats["symbols_count"] == 0:
+                hint_parts.append(
+                    "Indeks SDK lokal Anda masih kosong — jalankan **Universal Assistant: Sync Knowledge** agar "
+                    "asisten dapat mencari API langsung dari SDK di komputer Anda."
+                )
+            hint_sync = ("\n\n" + "\n\n".join(hint_parts)) if hint_parts else ""
             return finalize_and_record(
                 ula=ula,
                 req_ctx=req_ctx,

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from file_creator import detect_create_files_request
+from learning.url_learner import detect_learn_url_request, learn_from_url
 from local_llm_client import is_casual_conversation
 from local_utilities import try_answer_local_utility
 from structure_scaffolder import detect_structure_or_folder_request
@@ -123,6 +124,92 @@ def try_dispatch_deterministic_tools(
                     "topic": "greeting",
                     "extracted_vars": {},
                     "best_score": 1.0,
+                },
+            },
+            None,
+        )
+
+    # 2b. Belajar langsung dari URL dokumentasi ("pelajari link https://...", "simpan link ... ke kb")
+    url_learn_req = detect_learn_url_request(message)
+    if url_learn_req is not None:
+        lr = learn_from_url(
+            url=url_learn_req["url"],
+            online_docs=ula["online_docs"],
+            kb=ula["kb"],
+            retriever=ula["hybrid_retriever"],
+            nlp=ula["nlp"],
+            user_note=url_learn_req.get("user_note") or "",
+        )
+        if lr.get("ok"):
+            ent = lr["entry"]
+            ans_text = (
+                f"Berhasil mempelajari dan menyimpan materi dari URL ke **Knowledge Base Offline**!\n\n"
+                f"- **Judul / Topik**: {lr['title']}\n"
+                f"- **Bahasa**: `{lr['language']}`\n"
+                f"- **ID Entri**: `{ent['id']}`\n"
+                f"- **Total Dokumen Terindeks**: `{lr['reindexed_docs']}`\n\n"
+                f"{ent.get('answer', '')}"
+            )
+            return (
+                {
+                    "status": "ok",
+                    "needs_clarification": False,
+                    "abstained": False,
+                    "can_learn": False,
+                    "can_save_to_kb": False,
+                    "verified_status": "verified",
+                    "confidence": 0.96,
+                    "answer": ans_text,
+                    "code": "",
+                    "code_language": "plaintext",
+                    "proposed_change": None,
+                    "sources": [
+                        {
+                            "type": "url_learned",
+                            "label": f"Disimpan ke KB Offline ({lr['language']}) dari {lr['url']}",
+                            "sdk_version": None,
+                            "score": 1.0,
+                            "verified": True,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": lr["language"],
+                        "language_confidence": 0.96,
+                        "language_source": "url_learner",
+                        "intent": "learn_url",
+                        "intent_confidence": 0.98,
+                        "topic": "knowledge_ingestion",
+                        "extracted_vars": {},
+                        "best_score": 1.0,
+                    },
+                },
+                None,
+            )
+        return (
+            {
+                "status": "error",
+                "needs_clarification": False,
+                "abstained": False,
+                "can_learn": True,
+                "can_save_to_kb": False,
+                "answer": f"Gagal mempelajari URL: {lr.get('error', 'Terjadi kesalahan.')}",
+                "code": "",
+                "code_language": "plaintext",
+                "proposed_change": None,
+                "sources": [],
+                "deprecated_warnings": [],
+                "version_info": {"installed_sdk_version": None, "compatible": True},
+                "analysis": {
+                    "language": analysis.language,
+                    "language_confidence": analysis.language_confidence,
+                    "language_source": "url_learner",
+                    "intent": "learn_url",
+                    "intent_confidence": 0.95,
+                    "topic": "knowledge_ingestion",
+                    "extracted_vars": {},
+                    "best_score": 0.0,
                 },
             },
             None,

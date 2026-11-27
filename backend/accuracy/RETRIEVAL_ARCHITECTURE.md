@@ -5,6 +5,11 @@ Dokumen ini menjelaskan cara kerja mesin pencarian hibrida (`HybridRetriever`), 
 ## 1. Hybrid Retrieval 2-Tahap (`backend/accuracy/retriever.py`)
 
 ### Alur Kerja
+0. **Stage -1 — Developer Acronym Expansion (`backend/accuracy/query_expansion.py`)**
+   - Sebelum pencarian dijalankan, `expand_query_acronyms()` memperluas singkatan teknis umum secara deterministik (mis. `KMP` → `kotlin multiplatform`, `CMP` → `compose multiplatform`, `ORM`, `SSR`, `JWT`, `gRPC`, `MVVM`, `SOLID`, `K8s`, dll.) tanpa model pre-trained.
+   - **Guard preposisi Bahasa Indonesia**: kata pendek `"di"` (seperti `"di kotlin"`, `"di flutter"`) **tidak** diekspansi menjadi `"dependency injection"` kecuali ditulis kapital `DI` atau terdapat konteks `dependency/inject/koin/hilt/get_it`.
+   - **Anti-halusinasi OOV tetap terjaga**: guard `unknown_entities` mengevaluasi token topik asli dan menerima kecocokan dari sinonim ekspansi, sehingga istilah asing fiktif tetap jujur `Abstained`.
+   - Fungsi `expand_search_query_for_web()` juga dipakai oleh [online_docs.py](file:///home/dwddiki/Documents/Programming/Python/DWD%20AI/universal-local-assistant/backend/online_docs.py) agar pencarian web untuk `"KMP di kotlin"` mengarah ke **Kotlin Multiplatform**, bukan algoritma *Knuth-Morris-Pratt*.
 1. **Stage 0 — Exact Symbol Lookup (`_query_exact_symbols`)**
    - Mencari nama simbol persis (*case-insensitive*) di tabel `symbols` SQLite hasil `Local Knowledge Sync` (otoritas tertinggi `1.25x`).
 2. **Stage 1 — Fast Candidate Recall (`_BM25Index` + Sparse TF-IDF)**

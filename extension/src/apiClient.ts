@@ -467,6 +467,7 @@ export interface ChatResponse {
   needs_clarification: boolean;
   abstained?: boolean;
   can_learn: boolean;
+  can_save_to_kb?: boolean;
   verified_status?: 'verified' | 'unverified' | 'abstained';
   confidence?: number;
   brain_mode?: BrainMode;
@@ -882,6 +883,7 @@ export class ApiClient {
     intent: string;
     code_snippet?: string;
     keywords?: string[];
+    tags?: string[];
   }): Promise<{ status: string; message: string; entry: { id: string } }> {
     try {
       const res = await this.getClient().post('/learn', payload);

@@ -278,7 +278,7 @@ export function createModelEngineCommands(rt: ExtensionRuntime): ModelEngineComm
       [
         {
           label: `${cur.engineMode === 'auto' ? '$(check) ' : ''}$(sparkle) Auto AI (Rekomendasi · Mirip Antigravity)`,
-          description: `Instan untuk file/folder/browser/kalkulator + otomatis pakai AI Lokal (${cur.ollamaModel}) untuk Flutter, Web, Backend/API & penalaran`,
+          description: `Instan (<50 ms) dari KB terverifikasi + otomatis eskalasi ke Ollama Lokal (${cur.ollamaModel}) saat topik baru / KB belum tahu`,
           mode: 'auto' as ModeChoice,
         },
         {

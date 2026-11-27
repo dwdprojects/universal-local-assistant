@@ -6,6 +6,7 @@ from typing import Any
 
 from flask import Blueprint, jsonify, request
 
+from learning.url_learner import learn_from_url
 from routes import get_ula
 
 learning_sync_bp = Blueprint("ula_learning_sync", __name__)
@@ -78,6 +79,40 @@ def learn() -> Any:
         ),
         201,
     )
+
+
+@learning_sync_bp.post("/learn/url")
+def learn_url_endpoint() -> Any:
+    """Mempelajari halaman dokumentasi publik dari URL lalu menyimpannya permanen ke KB offline."""
+    ula = get_ula()
+    payload = request.get_json(silent=True) or {}
+    url = str(payload.get("url") or "").strip()
+    if not url:
+        return jsonify({"status": "error", "error": "Field 'url' wajib diisi."}), 400
+    res = learn_from_url(
+        url=url,
+        online_docs=ula["online_docs"],
+        kb=ula["kb"],
+        retriever=ula["hybrid_retriever"],
+        nlp=ula["nlp"],
+        language=str(payload.get("language") or ""),
+        topic_hint=str(payload.get("topic") or payload.get("topic_hint") or ""),
+        user_note=str(payload.get("note") or payload.get("user_note") or ""),
+    )
+    if not res.get("ok"):
+        status_code = 403 if res.get("blocked") else 400
+        return jsonify({"status": "error", **res}), status_code
+    return jsonify({"status": "ok", **res}), 201
+
+
+@learning_sync_bp.post("/active-learning/export")
+def export_active_learning_endpoint() -> Any:
+    """Mengekspor topik abstain/thumbs-down ke `eval/active_learning_topics.json` untuk GitHub Actions Harvester."""
+    ula = get_ula()
+    payload = request.get_json(silent=True) or {}
+    limit = min(max(int(payload.get("limit", 20)), 1), 50)
+    res = ula["active_learner"].export_active_topics(limit=limit)
+    return jsonify({"status": "ok" if res.get("ok") else "error", **res}), (200 if res.get("ok") else 500)
 
 
 @learning_sync_bp.post("/sync")
@@ -177,6 +212,11 @@ def submit_feedback_endpoint() -> Any:
         auto_promote=bool(payload.get("auto_promote", False)),
         active_sdk_versions=_active_sdk_map(ula),
     )
+    if res.get("ok") and action == "down":
+        try:
+            ula["active_learner"].export_active_topics()
+        except Exception:
+            pass
     return jsonify({"status": "ok" if res.get("ok") else "error", **res}), (200 if res.get("ok") else 400)
 
 

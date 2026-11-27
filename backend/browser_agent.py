@@ -100,6 +100,14 @@ def extract_browser_task(message: str) -> dict[str, Any] | None:
     if not m_url:
         return None
 
+    # Jangan bajak perintah belajar dokumentasi URL ("pelajari link https://...", "simpan url ... ke kb")
+    if re.search(
+        r"\b(pelajari|belajar\s+dari|ajari\s+dari|simpan\s+(?:link|url|dokumentasi)|simpan\s+ke\s+kb|learn\s+(?:from|url|link))\b",
+        raw,
+        re.IGNORECASE,
+    ) and not _BROWSER_INTENT_RE.search(raw) and not _PASS_CRED_RE.search(raw):
+        return None
+
     url = m_url.group(1).rstrip(".,;!?")
     if not re.match(r"^https?://", url, re.IGNORECASE):
         url = f"http://{url}"

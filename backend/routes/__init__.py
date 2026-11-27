@@ -36,6 +36,8 @@ def register_all_blueprints(app: Flask) -> None:
                         "POST /chat",
                         "POST /execute",
                         "POST /learn",
+                        "POST /learn/url",
+                        "POST /active-learning/export",
                         "GET /languages",
                         "GET /templates",
                         "POST /generate",

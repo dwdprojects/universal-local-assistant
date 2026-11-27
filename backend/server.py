@@ -199,7 +199,12 @@ def create_app(
         code_verifier=code_verifier,
         learner=self_learner,
     )
-    active_learner = ActiveLearner(learning_db)
+    active_topics_export = (
+        effective_data_dir / "active_learning_topics.json"
+        if db_path
+        else (BASE_DIR / "eval" / "active_learning_topics.json")
+    )
+    active_learner = ActiveLearner(learning_db, topics_export_path=active_topics_export)
     learning_scheduler = LearningScheduler(
         kb=kb,
         log_db=learning_db,

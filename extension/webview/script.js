@@ -1162,7 +1162,38 @@
         });
       });
 
-      fbBar.append(btnCopyAns, btnUp, btnDown, btnCorrect, fbStatus);
+      fbBar.append(btnCopyAns, btnUp, btnDown, btnCorrect);
+
+      if (p.can_save_to_kb && p.originalQuestion && p.answer) {
+        const btnSaveKb = document.createElement('button');
+        btnSaveKb.type = 'button';
+        btnSaveKb.className = 'fb-icon-btn';
+        btnSaveKb.title = 'Simpan jawaban ini ke Knowledge Base offline permanen';
+        btnSaveKb.innerHTML =
+          `<svg width="13" height="13" viewBox="0 0 16 16" fill="none">` +
+          `<path d="M4 2.5H12C12.4 2.5 12.75 2.85 12.75 3.25V13.6L8 10.7L3.25 13.6V3.25C3.25 2.85 3.6 2.5 4 2.5Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>` +
+          `</svg><span>Simpan ke KB</span>`;
+        btnSaveKb.addEventListener('click', () => {
+          btnSaveKb.disabled = true;
+          btnSaveKb.classList.add('is-active');
+          const lbl = btnSaveKb.querySelector('span');
+          if (lbl) {
+            lbl.textContent = 'Tersimpan';
+          }
+          fbStatus.textContent = 'Disimpan ke KB offline';
+          vscode.postMessage({
+            type: 'saveToKb',
+            query: p.originalQuestion || '',
+            answer: p.answer || '',
+            code: p.code || '',
+            language: p.analysis && p.analysis.language && p.analysis.language !== 'unknown' ? p.analysis.language : 'general',
+            intent: p.analysis && p.analysis.intent ? p.analysis.intent : 'general_qa',
+          });
+        });
+        fbBar.appendChild(btnSaveKb);
+      }
+
+      fbBar.appendChild(fbStatus);
       wrapper.appendChild(fbBar);
     }
 

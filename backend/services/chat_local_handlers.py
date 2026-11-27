@@ -328,6 +328,8 @@ def _inspect_os_navigation_query(
     if saved_images:
         return None
     msg_l = (message or "").lower()
+    if re.search(r"https?://\S+", msg_l):
+        return None
     if re.search(
         r"\b(?:buat(?:kan)?|bikin(?:kan)?|create|tambah(?:kan)?)\s+(?:(?:sebuah|beberapa|\d+)\s+)?file(?:\s+baru)?\b",
         msg_l,

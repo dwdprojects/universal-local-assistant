@@ -19,20 +19,20 @@ _AUTO_FAST_INTENTS = frozenset(
         "local_math", "local_utility", "casual_chat", "os_navigation", "system_info",
         "create_files", "create_structure", "browser_recordings", "inspect_file",
         "browser_audit", "local_pc_index", "local_file_not_found", "edit_selection",
-        "learning_status",
+        "learning_status", "learn_url",
     }
 )
 _HYBRID_INSTANT_LOCAL_INTENTS = frozenset(
     {
         "local_math", "local_utility", "casual_chat", "os_navigation", "system_info",
         "create_files", "create_structure", "browser_recordings", "local_pc_index",
-        "local_file_not_found", "edit_selection", "learning_status",
+        "local_file_not_found", "edit_selection", "learning_status", "learn_url",
     }
 )
 _SKIP_WEB_INTENTS = frozenset(
     {
         "image_analysis", "inspect_file", "local_file_not_found", "local_pc_index",
-        "learning_status", "edit_selection", "casual_chat", "os_navigation",
+        "learning_status", "learn_url", "edit_selection", "casual_chat", "os_navigation",
         "system_info", "create_files", "create_structure", "browser_audit",
         "browser_recordings", "coding_agent", "local_math", "local_utility",
     }
@@ -194,14 +194,15 @@ def finalize_and_record(
 
     classic_latency_ms = int((time.monotonic() - req_started) * 1000)
 
-    # 3. AUTO SMART AI / OPSI 2 (Ollama Lokal) / OPSI 3 (Local/LAN) / COMPARE MODE
+    # 3. AUTO SMART AI (Zero-Dead-End Escalation) / OPSI 2 (Ollama Lokal) / OPSI 3 (Local/LAN) / COMPARE MODE
     engine_used = "classic_local"
     resp_intent = resp_dict.get("analysis", {}).get("intent") or ""
+    auto_escalate_unknown = bool(resp_dict.get("abstained") or resp_dict.get("needs_clarification"))
     auto_should_call_llm = (
         norm_mode == "auto"
-        and brain_registry.mode == "local_llm"
         and resp_intent not in _AUTO_FAST_INTENTS
         and resp_dict.get("_provider_mode") != "local_llm"
+        and (brain_registry.mode == "local_llm" or auto_escalate_unknown)
     )
     hybrid_should_call_llm = (
         norm_mode == "hybrid_llm" and resp_intent not in _HYBRID_INSTANT_LOCAL_INTENTS
@@ -496,7 +497,9 @@ def finalize_and_record(
                 used_model_name = llm_res.get("model") or external_llm_model or ollama_model
                 resp_dict["status"] = "ok"
                 resp_dict["needs_clarification"] = False
+                resp_dict["abstained"] = False
                 resp_dict["can_learn"] = False
+                resp_dict["verified_status"] = "unverified" if not has_direct_facts else resp_dict.get("verified_status", "unverified")
                 if resp_intent in ("browser_audit", "coding_agent") and resp_dict.get("answer"):
                     resp_dict["answer"] = (
                         f"{resp_dict['answer']}\n\n---\n\n**Analisis & Saran AI ({used_model_name}):**\n{llm_res['answer']}"
@@ -569,7 +572,25 @@ def finalize_and_record(
     resp_dict.setdefault("confidence", round(float(resp_dict.get("analysis", {}).get("best_score", 0.95)), 4))
     resp_dict.setdefault("verification", {})
 
-    # 4. Catat interaksi ke SQLite Interaction Log
+    # Tandai jawaban hasil Web Search / Local LLM agar user bisa menyimpannya 1-klik ke KB offline permanen
+    is_llm_or_web_answer = online_used or engine_used in (
+        "auto_ollama",
+        "hybrid_ollama",
+        "external_llm",
+        "local_llm_provider",
+    )
+    resp_dict.setdefault(
+        "can_save_to_kb",
+        bool(
+            is_llm_or_web_answer
+            and not resp_dict.get("abstained")
+            and not resp_dict.get("needs_clarification")
+            and resp_intent not in _AUTO_FAST_INTENTS
+            and str(resp_dict.get("answer") or "").strip()
+        ),
+    )
+
+    # 4. Catat interaksi ke SQLite Interaction Log + ekspor antrean Active Learning bila abstain
     an_meta = resp_dict.get("analysis") or {}
     ver_info = resp_dict.get("version_info") or {}
     inter_id = learning_db.log_interaction(
@@ -588,6 +609,11 @@ def finalize_and_record(
         brain_mode=brain_registry.mode,
     )
     resp_dict["interaction_id"] = inter_id
+    if resp_dict.get("abstained"):
+        try:
+            ula["active_learner"].export_active_topics()
+        except Exception:
+            pass
 
     # 5. Catat giliran ke Brain lokal
     updated_sess = brain.record_turn(

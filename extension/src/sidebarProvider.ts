@@ -421,6 +421,37 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           );
           await this.syncLiveStatus();
           break;
+        case 'saveToKb':
+          try {
+            const qText = typeof msg.query === 'string' ? msg.query.trim() : '';
+            const aText = typeof msg.answer === 'string' ? msg.answer.trim() : '';
+            if (!qText || !aText) {
+              vscode.window.showWarningMessage('Pertanyaan atau jawaban kosong — tidak dapat disimpan ke KB.');
+              break;
+            }
+            const langVal =
+              typeof msg.language === 'string' && msg.language && msg.language !== 'unknown'
+                ? msg.language
+                : 'general';
+            const intentVal =
+              typeof msg.intent === 'string' && msg.intent ? msg.intent : 'general_qa';
+            const saved = await this.apiClient.learn({
+              question: qText,
+              answer: aText.slice(0, 2200),
+              language: langVal,
+              intent: intentVal,
+              code_snippet: typeof msg.code === 'string' ? msg.code.slice(0, 3000) : '',
+              tags: ['self_learned', 'saved_from_chat', 'verified'],
+            });
+            vscode.window.showInformationMessage(
+              `Disimpan ke Knowledge Base offline (${langVal} · ${saved.entry.id}).`
+            );
+            await this.syncLiveStatus();
+          } catch (err) {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            vscode.window.showErrorMessage(`Gagal menyimpan ke KB offline: ${errMsg}`);
+          }
+          break;
         case 'showAccuracyMetrics':
           await this.callbacks.onShowAccuracyMetrics();
           break;

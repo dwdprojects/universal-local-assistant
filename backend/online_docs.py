@@ -34,6 +34,8 @@ from typing import Any
 from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 from urllib.request import Request, urlopen
 
+from accuracy.query_expansion import expand_search_query_for_web
+
 
 OFFICIAL_DOC_LINKS: dict[str, list[dict[str, str]]] = {
     "dart": [
@@ -42,6 +44,8 @@ OFFICIAL_DOC_LINKS: dict[str, list[dict[str, str]]] = {
         {"title": "Dart Language Tour", "url": "https://dart.dev/language"},
     ],
     "kotlin": [
+        {"title": "Kotlin Multiplatform Docs (KMP)", "url": "https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html"},
+        {"title": "Kotlin Multiplatform Wizard (JetBrains)", "url": "https://kmp.jetbrains.com/"},
         {"title": "Kotlin Official Docs", "url": "https://kotlinlang.org/docs/home.html"},
         {"title": "Jetpack Compose Docs (Android)", "url": "https://developer.android.com/develop/ui/compose"},
     ],
@@ -60,10 +64,11 @@ OFFICIAL_DOC_LINKS: dict[str, list[dict[str, str]]] = {
 }
 
 _TECH_QUERY_RE = re.compile(
-    r"\b(flutter|dart|kotlin|android|python|django|flask|fastapi|javascript|typescript|react|next|"
-    r"node|go|golang|rust|cargo|java|spring|php|laravel|html|css|sql|postgres|mysql|docker|git|"
-    r"linux|ubuntu|api|sdk|widget|state|async|await|error|exception|bug|compile|gradle|pubspec|"
-    r"methodchannel|compose|coroutine|renderflex|null|class|function|fungsi|kode|coding|program)\b",
+    r"\b(flutter|dart|kotlin|kmp|kmm|cmp|multiplatform|android|ios|swift|swiftui|python|django|flask|fastapi|"
+    r"javascript|typescript|react|next|nextjs|nestjs|node|go|golang|rust|cargo|java|spring|php|laravel|html|"
+    r"css|tailwind|sql|postgres|mysql|docker|kubernetes|k8s|graphql|grpc|wasm|git|linux|ubuntu|api|sdk|"
+    r"widget|state|async|await|error|exception|bug|compile|gradle|pubspec|methodchannel|compose|coroutine|"
+    r"renderflex|null|class|function|fungsi|kode|coding|program)\b",
     re.IGNORECASE,
 )
 
@@ -90,11 +95,21 @@ class _ReadableHTMLParser(HTMLParser):
         self.in_title = False
         self.in_block = False
         self.title_parts: list[str] = []
+        self.meta_descriptions: list[str] = []
         self.blocks: list[str] = []
         self._buf: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         t = tag.lower()
+        if t == "meta":
+            attr_map = {str(k).lower(): (v or "").strip() for k, v in attrs}
+            meta_name = (attr_map.get("name") or attr_map.get("property") or "").lower()
+            meta_content = attr_map.get("content") or ""
+            if meta_content and meta_name in ("description", "og:description", "twitter:description"):
+                cleaned_meta = re.sub(r"\s+", " ", meta_content).strip()
+                if len(cleaned_meta) >= 20 and cleaned_meta not in self.meta_descriptions:
+                    self.meta_descriptions.append(cleaned_meta)
+            return
         if t in self._SKIP_TAGS:
             self.skip_depth += 1
             return
@@ -151,6 +166,8 @@ class _ReadableHTMLParser(HTMLParser):
             total += len(blk)
             if total >= max_chars or len(selected) >= 6:
                 break
+        if not selected and self.meta_descriptions:
+            return title[:180], "\n".join(self.meta_descriptions[:2])[:max_chars]
         return title[:180], "\n".join(selected)[:max_chars]
 
 
@@ -593,15 +610,20 @@ class OnlineDocsFetcher:
                 _append_unique(self._search_pub_dev(pub_q[:60]))
 
         # 2. Pencarian Web Terbuka + Live Page Scraper (DuckDuckGo HTML)
-        ddg_q = f"{norm_lang} {clean_q}" if (is_tech and norm_lang not in ("general", "unknown", "plaintext") and norm_lang not in clean_q.lower()) else clean_q
+        expanded_web_q = expand_search_query_for_web(clean_q)
+        ddg_q = (
+            f"{norm_lang} {expanded_web_q}"
+            if (is_tech and norm_lang not in ("general", "unknown", "plaintext") and norm_lang not in expanded_web_q.lower())
+            else expanded_web_q
+        )
         _append_unique(self._search_duckduckgo(ddg_q, max_results=3))
 
         # 3. Wikipedia ID/EN (sangat cepat & akurat untuk pertanyaan pengetahuan umum / konsep / definisi!)
-        _append_unique(self._search_wikipedia(clean_q))
+        _append_unique(self._search_wikipedia(expanded_web_q))
 
         # 4. StackOverflow API HANYA untuk pertanyaan pemrograman/teknis yang relevan
         if is_tech:
-            _append_unique(self._search_stackoverflow(clean_q, norm_lang))
+            _append_unique(self._search_stackoverflow(expanded_web_q, norm_lang))
 
         official_links: list[dict[str, str]] = []
         if is_tech:

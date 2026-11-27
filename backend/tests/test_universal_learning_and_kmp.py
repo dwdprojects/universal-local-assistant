@@ -1,0 +1,210 @@
+"""Pengujian terpadu untuk 4 Upgrade Universal Knowledge & Auto-Learning:
+1. Developer Acronym Expansion (`query_expansion.py` + `HybridRetriever` + `OnlineDocsFetcher`).
+2. Kotlin Multiplatform (KMP) & Compose Multiplatform offline verified retrieval + harvester config.
+3. Mode Auto AI zero-dead-end escalation + `can_save_to_kb` + isolasi `classic` tetap utuh.
+4. Learn from URL (`POST /learn/url`, chat `pelajari link ...`, SSRF/CAPTCHA guard) & Active Learning export.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from accuracy.query_expansion import expand_query_acronyms, expand_search_query_for_web
+from learning.url_learner import detect_learn_url_request, is_safe_public_http_url
+from online_docs import extract_readable_html
+from server import create_app
+
+
+class UniversalLearningAndKMPTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp_obj = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp_obj.name)
+        shutil.copy2(BACKEND_DIR / "knowledge_base.json", self.tmp / "knowledge_base.json")
+        shutil.copytree(BACKEND_DIR / "knowledge", self.tmp / "knowledge")
+        self.app = create_app(
+            kb_path=self.tmp / "knowledge_base.json",
+            db_path=self.tmp / "data" / "index.db",
+            templates_dir=BACKEND_DIR / "templates",
+        )
+        self.client = self.app.test_client()
+
+    def tearDown(self) -> None:
+        self._tmp_obj.cleanup()
+
+    def test_01_acronym_expansion_and_indonesian_di_guard(self) -> None:
+        """KMP diekspansi ke kotlin multiplatform; kata preposisi 'di' tidak salah jadi dependency injection."""
+        exp_kmp, pairs = expand_query_acronyms("apakah tau tentang KMP di kotlin ?")
+        self.assertIn("kotlin multiplatform", exp_kmp.lower())
+        acr_keys = [a for a, _ in pairs]
+        self.assertIn("kmp", acr_keys)
+        self.assertNotIn("di", acr_keys)
+
+        # Kapital DI atau konteks dependency injection BOLEH diekspansi
+        exp_di, pairs_di = expand_query_acronyms("cara pakai DI di flutter dengan get_it")
+        self.assertIn("dependency injection", exp_di.lower())
+        self.assertIn("di", [a for a, _ in pairs_di])
+
+        web_q = expand_search_query_for_web("KMP compose android ios")
+        self.assertIn("kotlin multiplatform", web_q.lower())
+
+    def test_02_kmp_verified_offline_in_classic_mode(self) -> None:
+        """Pertanyaan persis user ('apakah tau tentang KMP di kotlin ?') dijawab terverifikasi 100% offline."""
+        res = self.client.post(
+            "/chat",
+            json={
+                "message": "apakah tau tentang KMP di kotlin ?",
+                "engine_mode": "classic",
+                "online_docs_enabled": False,
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.get_json()
+        self.assertFalse(body["abstained"])
+        self.assertEqual(body["verified_status"], "verified")
+        self.assertEqual(body["analysis"]["language"], "kotlin")
+        self.assertIn("kmp.jetbrains.com", body["answer"])
+        self.assertIn("commonMain", body["answer"])
+        self.assertIn("expect", body["code"])
+
+    def test_03_auto_ai_escalates_on_abstain_while_classic_stays_isolated(self) -> None:
+        """Mode 'auto' otomatis eskalasi ke Ollama saat KB abstain & menandai can_save_to_kb=True."""
+        unknown_q = "jelaskan arsitektur AstroNebulaFluxV9 di rust"
+
+        # 1. Mode 'classic' tetap abstain murni (0% LLM) dan mengekspor active_learning_topics.json
+        res_classic = self.client.post(
+            "/chat",
+            json={"message": unknown_q, "engine_mode": "classic", "online_docs_enabled": False},
+        ).get_json()
+        self.assertTrue(res_classic["abstained"])
+        self.assertFalse(res_classic.get("can_save_to_kb", False))
+        export_file = self.tmp / "data" / "active_learning_topics.json"
+        self.assertTrue(export_file.exists())
+        exported_topics = json.loads(export_file.read_text(encoding="utf-8"))
+        self.assertTrue(any("astronebulafluxv9" in t["query"].lower() for t in exported_topics))
+
+        # 2. Mode 'auto' dengan Ollama aktif otomatis menjawab dan memberi flag can_save_to_kb=True
+        fake_ollama_resp = {
+            "ok": True,
+            "available": True,
+            "model": "qwen2.5-coder:3b",
+            "latency_ms": 420,
+            "answer": "AstroNebulaFluxV9 adalah pola eksperimental contoh untuk pengujian eskalasi Auto AI.",
+            "code": "",
+            "code_language": "plaintext",
+        }
+        ula = self.app.extensions["ula"]
+        with (
+            patch.object(ula["ollama_client"], "resolve_model_for_request", return_value=("qwen2.5-coder:3b", False)),
+            patch.object(ula["ollama_client"], "generate", return_value=fake_ollama_resp),
+        ):
+            res_auto = self.client.post(
+                "/chat",
+                json={
+                    "message": unknown_q,
+                    "engine_mode": "auto",
+                    "online_docs_enabled": False,
+                    "ollama_model": "qwen2.5-coder:3b",
+                },
+            ).get_json()
+
+        self.assertEqual(res_auto["status"], "ok")
+        self.assertFalse(res_auto["abstained"])
+        self.assertEqual(res_auto["flags"]["engine_used"], "auto_ollama")
+        self.assertTrue(res_auto["can_save_to_kb"])
+        self.assertIn("AstroNebulaFluxV9", res_auto["answer"])
+
+    def test_04_url_learner_ssrf_captcha_spa_meta_and_offline_recall(self) -> None:
+        """URL Learner menolak SSRF & CAPTCHA, mengekstrak meta SPA, lalu bisa dijawab offline di Classic."""
+        # SSRF guard
+        self.assertFalse(is_safe_public_http_url("http://127.0.0.1:5000/health")[0])
+        self.assertFalse(is_safe_public_http_url("http://169.254.169.254/latest/meta-data")[0])
+        self.assertTrue(is_safe_public_http_url("https://kmp.jetbrains.com/?android=true&ios=true")[0])
+
+        # SPA meta description extraction
+        spa_html = (
+            '<html><head><title>Kotlin Multiplatform Wizard</title>'
+            '<meta name="description" content="Generate Kotlin Multiplatform projects for Android, iOS, Desktop, and Web with Compose Multiplatform.">'
+            '</head><body><div id="root"></div></body></html>'
+        )
+        parsed = extract_readable_html(spa_html)
+        self.assertTrue(parsed["ok"])
+        self.assertIn("Compose Multiplatform", parsed["excerpt"])
+
+        # Deteksi natural chat
+        det = detect_learn_url_request("pelajari link https://example.dev/docs/zephyr-orm tentang ORM cepat")
+        self.assertIsNotNone(det)
+        self.assertEqual(det["url"], "https://example.dev/docs/zephyr-orm")
+
+        # CAPTCHA block dihormati (403)
+        ula = self.app.extensions["ula"]
+        with patch.object(
+            ula["online_docs"],
+            "scrape_page",
+            return_value={"ok": False, "blocked": True, "title": "", "excerpt": ""},
+        ):
+            r_cap = self.client.post("/learn/url", json={"url": "https://example.dev/protected"})
+            self.assertEqual(r_cap.status_code, 403)
+
+        # Belajar via chat alami -> simpan permanen -> tanya lagi di Classic Offline langsung ketemu!
+        with patch.object(
+            ula["online_docs"],
+            "scrape_page",
+            return_value={
+                "ok": True,
+                "blocked": False,
+                "title": "ZephyrORM Python Guide",
+                "excerpt": "ZephyrORM adalah ORM asinkron ringan untuk Python dan PostgreSQL dengan migrasi skema otomatis.",
+            },
+        ):
+            r_learn = self.client.post(
+                "/chat",
+                json={
+                    "message": "pelajari link https://example.dev/docs/zephyr-orm tentang ZephyrORM python",
+                    "engine_mode": "classic",
+                    "online_docs_enabled": False,
+                },
+            )
+            self.assertEqual(r_learn.status_code, 200)
+            body_learn = r_learn.get_json()
+            self.assertEqual(body_learn["analysis"]["intent"], "learn_url")
+            self.assertIn("Knowledge Base Offline", body_learn["answer"])
+
+        # Verifikasi recall offline di mode Classic
+        r_recall = self.client.post(
+            "/chat",
+            json={
+                "message": "apa itu ZephyrORM di python?",
+                "engine_mode": "classic",
+                "online_docs_enabled": False,
+            },
+        ).get_json()
+        self.assertFalse(r_recall["abstained"])
+        self.assertIn("ZephyrORM", r_recall["answer"])
+
+    def test_05_harvester_includes_kmp_and_active_export_endpoint(self) -> None:
+        """Harvester sources mencakup KMP/Compose Multiplatform & endpoint /active-learning/export bekerja."""
+        cfg = json.loads((BACKEND_DIR / "learning" / "harvester_sources.json").read_text(encoding="utf-8"))
+        queries = [t.get("query", "") for t in cfg.get("github_discovery_topics") or []]
+        releases = [r.get("repo", "") for r in cfg.get("official_github_releases") or []]
+        self.assertTrue(any("kotlin-multiplatform" in q for q in queries))
+        self.assertTrue(any("compose-multiplatform" in q for q in queries))
+        self.assertIn("JetBrains/compose-multiplatform", releases)
+
+        res_exp = self.client.post("/active-learning/export", json={"limit": 10})
+        self.assertEqual(res_exp.status_code, 200)
+        self.assertEqual(res_exp.get_json()["status"], "ok")
+
+
+if __name__ == "__main__":
+    unittest.main()
+

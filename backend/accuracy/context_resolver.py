@@ -28,7 +28,14 @@ _FOLLOWUP_TRIGGER_RE = re.compile(
 )
 
 _EXPLICIT_NEW_LANG_RE = re.compile(
-    r"\b(?:dart|flutter|python|javascript|nodejs|typescript|golang|\bgo\b|rust|kotlin|java|swift|elixir|php|html|css)\b",
+    r"\b(?:dart|flutter|python|pytest|fastapi|django|javascript|nodejs|typescript|nextjs|react|"
+    r"golang|\bgo\b|rust|kotlin|kmp|kmm|java|spring|swift|swiftui|elixir|php|laravel|html|css)\b",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_PREV_REF_RE = re.compile(
+    r"\b(?:yang\s+tadi|sebelumnya|di\s+atas|kode\s+tadi|bagian\s+itu|bagian\s+tersebut|"
+    r"ubah\s+jadi|ganti\s+jadi|konversi\s+ke|translate\s+ke)\b",
     re.IGNORECASE,
 )
 
@@ -82,17 +89,29 @@ class ConversationContextResolver:
         last_ans = str(last_turn.get("assistant") or "").strip()
 
         has_explicit_followup = bool(_FOLLOWUP_TRIGGER_RE.search(raw))
-        has_new_lang = bool(_EXPLICIT_NEW_LANG_RE.search(raw))
+        has_prev_ref = bool(_EXPLICIT_PREV_REF_RE.search(raw))
+        switched_language = bool(
+            detected_language not in ("unknown", "general", "")
+            and last_lang
+            and last_lang not in ("unknown", "general", "")
+            and detected_language != last_lang
+        )
+        has_new_lang = bool(_EXPLICIT_NEW_LANG_RE.search(raw)) or switched_language
         word_count = len(raw.split())
 
-        # Hanya anggap follow-up bila ada penanda lanjutan ATAU pesan sangat singkat (<= 5 kata)
-        # tanpa menyebutkan bahasa baru dan masih berada pada konteks sesi yang sama.
-        is_followup = has_explicit_followup or (
-            word_count <= 5
-            and not has_new_lang
-            and detected_language in ("unknown", "general", last_lang)
-            and bool(re.search(r"\b(?:nya|itu|ini|lagi|dong|aja|saja|detail|lengkap|validasi|test)\b", raw, re.IGNORECASE))
-        )
+        # Jika user jelas berpindah bahasa pemrograman (mis. dari Dart -> Python pytest / Kotlin KMP)
+        # tanpa merujuk eksplisit ke kode sebelumnya ("kode tadi", "ubah jadi"), perlakukan sebagai topik baru!
+        if switched_language and not has_prev_ref:
+            is_followup = False
+        else:
+            # Hanya anggap follow-up bila ada penanda lanjutan ATAU pesan sangat singkat (<= 5 kata)
+            # tanpa menyebutkan bahasa baru dan masih berada pada konteks sesi yang sama.
+            is_followup = has_explicit_followup or (
+                word_count <= 5
+                and not has_new_lang
+                and detected_language in ("unknown", "general", last_lang)
+                and bool(re.search(r"\b(?:nya|itu|ini|lagi|dong|aja|saja|detail|lengkap|validasi|test)\b", raw, re.IGNORECASE))
+            )
 
         if not is_followup:
             return ResolvedTurnContext(
