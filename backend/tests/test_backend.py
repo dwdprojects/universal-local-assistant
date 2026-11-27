@@ -2571,6 +2571,36 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         self.assertFalse(res_cached["flags"]["online_docs_used"])
         self.assertIn("air terjun tropis", res_cached["answer"])
 
+        # 5. Lintas OS: verifikasi deteksi folder macOS (Movies + Developer + skip .photoslibrary) & Windows (OneDrive)
+        mac_home = self.tmp / "fake_mac_home"
+        (mac_home / "Movies").mkdir(parents=True)
+        (mac_home / "Developer").mkdir(parents=True)
+        (mac_home / "Pictures" / "Photos Library.photoslibrary").mkdir(parents=True)
+        (mac_home / "Pictures" / "Photos Library.photoslibrary" / "internal.db").write_text("x", encoding="utf-8")
+        (mac_home / "Movies" / "demo_clip.mp4").write_bytes(b"0000")
+        mac_roots = pc_idx.get_default_roots(home_override=mac_home, system_override="Darwin")
+        mac_labels = {lbl for lbl, _ in mac_roots}
+        self.assertIn("Videos", mac_labels)
+        self.assertIn("Projects", mac_labels)
+        pc_idx.scan_all(roots=mac_roots)
+        self.assertEqual(pc_idx.search("internal.db"), [])
+        self.assertTrue(any(r["name"] == "demo_clip.mp4" for r in pc_idx.search("demo_clip.mp4")))
+
+        win_home = self.tmp / "fake_win_home"
+        (win_home / "OneDrive" / "Documents").mkdir(parents=True)
+        (win_home / "Downloads").mkdir(parents=True)
+        win_roots = pc_idx.get_default_roots(home_override=win_home, system_override="Windows")
+        win_labels = {lbl for lbl, _ in win_roots}
+        self.assertIn("OneDrive/Documents", win_labels)
+        self.assertIn("Downloads", win_labels)
+
+        res_mac_q = self.client.post(
+            "/chat",
+            json={"message": "isi data macbook saya", "engine_mode": "hybrid_llm", "online_docs_enabled": True},
+        ).get_json()
+        self.assertEqual(res_mac_q["analysis"]["intent"], "local_pc_index")
+        self.assertFalse(res_mac_q["flags"]["online_docs_used"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

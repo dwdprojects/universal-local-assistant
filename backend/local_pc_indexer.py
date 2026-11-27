@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import re
 import sqlite3
+import string
 import threading
 import time
 from datetime import datetime
@@ -33,13 +35,21 @@ _EXTRA_SKIP_DIRS = SKIP_DIRS | frozenset(
     {
         ".ssh", ".gnupg", ".aws", ".kube", ".docker", ".config", ".mozilla",
         ".thunderbird", ".var", ".snap", "snap", ".vscode-server", ".android",
-        "Library", "AppData", "ProgramData", "Application Data", "Trash",
-        ".Trash", ".Trash-1000", "lost+found",
+        # Folder sistem macOS & Windows
+        "Library", "Applications", "System", "Volumes", "AppData", "ProgramData",
+        "Application Data", "Program Files", "Program Files (x86)", "Recovery",
+        "PerfLogs", "MSOCache", "OneDriveTemp", "Trash", ".Trash", ".Trash-1000", "lost+found",
         # Folder dependensi / artefak build lintas bahasa yang tidak perlu memenuhi indeks pribadi
         "vendor", "Pods", "bower_components", ".next", ".nuxt", "coverage",
         "site-packages", "dist-packages", "eggs", ".eggs", ".mypy_cache", ".pytest_cache",
         "DerivedData", "xcuserdata", "cmake-build-debug", "cmake-build-release",
     }
+)
+
+# Paket bundel macOS berbentuk direktori yang tidak boleh di-walk internalnya
+_SKIP_DIR_SUFFIXES = (
+    ".app", ".photoslibrary", ".musiclibrary", ".tvlibrary",
+    ".framework", ".bundle", ".kext", ".xcodeproj", ".xcworkspace",
 )
 
 _SENSITIVE_NAME_RE = re.compile(
@@ -166,26 +176,74 @@ class LocalPCIndexer:
                 """
             )
 
-    def get_default_roots(self, extra_workspace: str | Path | None = None) -> list[tuple[str, Path]]:
-        """Menentukan daftar folder aman milik pengguna yang akan diindeks."""
+    def get_default_roots(
+        self,
+        extra_workspace: str | Path | None = None,
+        *,
+        home_override: Path | None = None,
+        system_override: str | None = None,
+    ) -> list[tuple[str, Path]]:
+        """Menentukan daftar folder aman milik pengguna lintas OS (Linux, macOS, Windows + OneDrive + Drive D/E)."""
         if self._default_roots is not None:
             roots = [(lbl, Path(p).resolve()) for lbl, p in self._default_roots if Path(p).exists()]
         else:
-            home = Path.home().resolve()
-            roots = []
+            home = (home_override or Path.home()).resolve()
+            sys_name = system_override or platform.system()
+            roots: list[tuple[str, Path]] = []
+            seen_resolved: set[Path] = set()
+
+            def _add_root(label: str, cand: Path) -> None:
+                if cand.exists() and cand.is_dir():
+                    res = cand.resolve()
+                    if res not in seen_resolved:
+                        seen_resolved.add(res)
+                        roots.append((label, res))
+
+            # 1. Folder standar lintas OS (Linux, macOS Movies/Developer, Windows)
             for label, names in (
                 ("Downloads", ("Downloads", "Unduhan")),
                 ("Desktop", ("Desktop",)),
                 ("Pictures", ("Pictures", "Gambar")),
                 ("Music", ("Music", "Musik")),
-                ("Videos", ("Videos", "Video")),
+                ("Videos", ("Videos", "Video", "Movies")),
                 ("Documents", ("Documents", "Dokumen")),
+                ("Projects", ("Developer", "Projects", "Workspace")),
             ):
                 for nm in names:
                     cand = home / nm
                     if cand.exists() and cand.is_dir():
-                        roots.append((label, cand.resolve()))
+                        _add_root(label, cand)
                         break
+
+            # 2. Windows: dukung folder OneDrive yang sering jadi lokasi asli Documents/Desktop/Pictures
+            if sys_name == "Windows":
+                onedrive_candidates: list[Path] = []
+                for env_k in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+                    ev = os.environ.get(env_k, "").strip()
+                    if ev:
+                        onedrive_candidates.append(Path(ev))
+                onedrive_candidates.append(home / "OneDrive")
+                for od in onedrive_candidates:
+                    if od.exists() and od.is_dir():
+                        for sub_lbl in ("Documents", "Desktop", "Pictures"):
+                            _add_root(f"OneDrive/{sub_lbl}", od / sub_lbl)
+                        break
+
+                # 3. Windows: sertakan drive data sekunder (D:\, E:\, dst., maks 2 drive) bila tersedia
+                extra_drives = 0
+                for letter in string.ascii_uppercase:
+                    if letter in ("A", "B", "C"):
+                        continue
+                    drv = Path(f"{letter}:\\")
+                    try:
+                        if drv.exists() and drv.is_dir():
+                            _add_root(f"Drive {letter}:", drv)
+                            extra_drives += 1
+                            if extra_drives >= 2:
+                                break
+                    except OSError:
+                        continue
+
         if extra_workspace:
             ws_p = Path(extra_workspace).expanduser()
             if ws_p.exists() and ws_p.is_dir():
@@ -262,7 +320,10 @@ class LocalPCIndexer:
                             dirs[:] = []
                         else:
                             dirs[:] = sorted(
-                                d for d in dirs if d not in _EXTRA_SKIP_DIRS and not d.startswith(".")
+                                d for d in dirs
+                                if d not in _EXTRA_SKIP_DIRS
+                                and not d.startswith(".")
+                                and not d.lower().endswith(_SKIP_DIR_SUFFIXES)
                             )
 
                         # Deteksi marker proyek pemrograman di folder ini (batasi kedalaman <= 4 agar sub-modul internal tidak duplikat)
@@ -360,7 +421,7 @@ class LocalPCIndexer:
                     )
 
                 # Bersihkan entri file yang sudah dihapus dari disk (khusus dalam root yang dipindai)
-                root_prefixes = tuple(str(r) + os.sep for _, r in target_roots)
+                root_prefixes = tuple(str(r).rstrip("/\\") + os.sep for _, r in target_roots)
                 stale_paths = [
                     p for p in existing
                     if p.startswith(root_prefixes) and p not in seen_paths
@@ -661,15 +722,15 @@ class LocalPCIndexer:
         if not raw:
             return None
 
-        # A. Perintah eksplisit scan/indeks ulang laptop
+        # A. Perintah eksplisit scan/indeks ulang laptop / Mac / Windows
         if re.search(
-            r"\b(scan\s+ulang|index(?:ing)?|indeks|pindai)\s+(?:semua\s+)?(?:data|file|isi)?\s*(?:laptop|komputer|pc)\b",
+            r"\b(scan\s+ulang|index(?:ing)?|indeks|pindai)\s+(?:semua\s+)?(?:data|file|isi)?\s*(?:laptop|komputer|pc|mac(?:book|os)?|windows)\b",
             low,
         ):
             res = self.scan_all(extra_workspace=extra_workspace)
             ov = self.get_overview()
             ans = (
-                f"**Pemindaian Indeks Lokal Laptop Selesai (`{res.get('duration_ms', 0)} ms`):**\n"
+                f"**Pemindaian Indeks Lokal Perangkat Selesai (`{res.get('duration_ms', 0)} ms`):**\n"
                 f"- **Total File Terindeks**: `{ov['total_files']:,}` file (`{ov['total_gb']} GB`)\n"
                 f"- **File Baru / Diperbarui**: `{res.get('new_or_updated', 0):,}` | **Tidak Berubah**: `{res.get('unchanged', 0):,}`\n"
                 f"- **Proyek Coding Terdeteksi**: `{len(ov['projects'])}` proyek\n"
@@ -679,7 +740,11 @@ class LocalPCIndexer:
             return {"answer": ans, "intent": "local_pc_index", "source_label": "Sumber: Local PC Knowledge Index (SQLite FTS5)"}
 
         mentions_pc = bool(
-            re.search(r"\b(laptop\s*(?:saya|ku|ini)?|komputer\s*(?:saya|ku|ini)?|pc\s*(?:saya|ku|ini)?|di\s+lokal|semua\s+file\s+saya)\b", low)
+            re.search(
+                r"\b(laptop\s*(?:saya|ku|ini)?|komputer\s*(?:saya|ku|ini)?|pc\s*(?:saya|ku|ini)?|"
+                r"mac(?:book|os)?\s*(?:saya|ku|ini)?|windows\s*(?:saya|ku|ini)?|di\s+lokal|semua\s+file\s+saya)\b",
+                low,
+            )
         )
         if not mentions_pc:
             return None
@@ -724,7 +789,7 @@ class LocalPCIndexer:
 
         # D. Cari file / foto / dokumen spesifik di seluruh laptop (termasuk pencarian isi dokumen & objek foto Vision!)
         m_search = re.search(
-            r"\b(?:cari|temukan|dimana|di\s+mana|ada\s+(?:file|foto|gambar|dokumen|video|lagu|musik)?)\s+(.+?)(?:\s+(?:di\s+)?(?:laptop|komputer|pc|lokal).*)?$",
+            r"\b(?:cari|temukan|dimana|di\s+mana|ada\s+(?:file|foto|gambar|dokumen|video|lagu|musik)?)\s+(.+?)(?:\s+(?:di\s+)?(?:laptop|komputer|pc|mac(?:book|os)?|windows|lokal).*)?$",
             raw,
             re.IGNORECASE,
         )

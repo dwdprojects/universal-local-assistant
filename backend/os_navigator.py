@@ -53,7 +53,7 @@ STANDARD_FOLDER_ALIASES: dict[str, tuple[str, ...]] = {
     "desktop": ("desktop", "layar utama"),
     "pictures": ("pictures", "picture", "gambar", "foto"),
     "music": ("music", "musik"),
-    "videos": ("videos", "video"),
+    "videos": ("videos", "video", "movies"),
 }
 
 # Penanda proyek pemrograman untuk deteksi otomatis
@@ -134,7 +134,7 @@ class OSNavigator:
             "desktop": ["Desktop"],
             "pictures": ["Pictures", "Gambar"],
             "music": ["Music", "Musik"],
-            "videos": ["Videos", "Video"],
+            "videos": ["Videos", "Video", "Movies"],
         }
         for key, names in candidates.items():
             for name in names:
