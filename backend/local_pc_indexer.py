@@ -466,6 +466,10 @@ class LocalPCIndexer:
                     ("roots_json", json.dumps([{"label": lbl, "path": str(rp)} for lbl, rp in target_roots])),
                 )
                 conn.commit()
+                try:
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                except sqlite3.Error:
+                    pass
 
             return {
                 "ok": True,

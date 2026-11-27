@@ -182,11 +182,19 @@ def extract_readable_html(raw_html: str, max_chars: int = 900) -> dict[str, Any]
 class OnlineDocsFetcher:
     """Mesin Web Search + Live Page Scraper dengan cache disk lokal (TTL 24 jam)."""
 
-    def __init__(self, cache_dir: str | Path, ttl_seconds: int = 86400, timeout: int = 6) -> None:
+    def __init__(
+        self,
+        cache_dir: str | Path,
+        ttl_seconds: int = 86400,
+        timeout: int = 6,
+        max_cache_files: int = 300,
+    ) -> None:
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.ttl_seconds = ttl_seconds
         self.timeout = timeout
+        self.max_cache_files = max(20, int(max_cache_files))
+        self._write_count = 0
 
     def _cache_path(self, key: str) -> Path:
         digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
@@ -200,8 +208,13 @@ class OnlineDocsFetcher:
             payload = json.loads(path.read_text(encoding="utf-8"))
             if time.time() - float(payload.get("cached_at", 0)) <= self.ttl_seconds:
                 return payload.get("data")
+            # Hapus otomatis file cache yang sudah kedaluwarsa saat terbaca
+            path.unlink(missing_ok=True)
         except Exception:
-            pass
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
         return None
 
     def _write_cache(self, key: str, data: dict[str, Any]) -> None:
@@ -212,8 +225,39 @@ class OnlineDocsFetcher:
                 json.dumps({"cached_at": time.time(), "key": key, "data": data}, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
+            self._write_count += 1
+            if self._write_count % 25 == 0:
+                self.prune_expired_cache()
         except OSError:
             pass
+
+    def prune_expired_cache(self, max_files: int | None = None) -> int:
+        """Menghapus file web_cache kedaluwarsa (> TTL) & membatasi jumlah file maksimum."""
+        if not self.cache_dir.exists():
+            return 0
+        now = time.time()
+        limit = max(20, int(max_files if max_files is not None else self.max_cache_files))
+        removed = 0
+        survivors: list[tuple[float, Path]] = []
+        for path in self.cache_dir.glob("*.json"):
+            try:
+                st = path.stat()
+                if now - st.st_mtime > self.ttl_seconds:
+                    path.unlink(missing_ok=True)
+                    removed += 1
+                else:
+                    survivors.append((st.st_mtime, path))
+            except OSError:
+                continue
+        if len(survivors) > limit:
+            survivors.sort(key=lambda item: item[0])
+            for _mtime, old_path in survivors[: len(survivors) - limit]:
+                try:
+                    old_path.unlink(missing_ok=True)
+                    removed += 1
+                except OSError:
+                    pass
+        return removed
 
     def _fetch_bytes(self, url: str, accept: str = "*/*", max_bytes: int = 260_000, timeout: int | None = None) -> bytes | None:
         req = Request(

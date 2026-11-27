@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import math
 import re
-from collections import Counter
+import threading
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -128,53 +129,70 @@ class RetrievedEvidence:
 
 
 class _BM25Index:
-    """Indeks Okapi BM25 ringan murni Python."""
+    """Indeks Okapi BM25 berbasis Inverted Posting List murni Python (O(df) per term)."""
 
     def __init__(self, k1: float = 1.5, b: float = 0.75) -> None:
         self.k1 = k1
         self.b = b
         self.doc_freqs: Counter[str] = Counter()
-        self.doc_terms: list[Counter[str]] = []
+        self.postings: dict[str, list[tuple[int, int]]] = {}
         self.doc_lens: list[int] = []
         self.avg_dl: float = 1.0
         self.n_docs: int = 0
 
     def fit(self, corpus: list[str]) -> None:
         self.doc_freqs.clear()
-        self.doc_terms = []
-        self.doc_lens = []
-        for doc in corpus:
+        postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        doc_lens: list[int] = []
+        for idx, doc in enumerate(corpus):
             toks = _tokenize(doc)
             tf = Counter(toks)
-            self.doc_terms.append(tf)
-            self.doc_lens.append(len(toks))
-            for term in tf:
+            doc_lens.append(len(toks))
+            for term, freq in tf.items():
                 self.doc_freqs[term] += 1
+                postings[term].append((idx, freq))
+        self.postings = dict(postings)
+        self.doc_lens = doc_lens
         self.n_docs = len(corpus)
         self.avg_dl = (sum(self.doc_lens) / self.n_docs) if self.n_docs else 1.0
+
+    def score_sparse(self, query: str) -> dict[int, float]:
+        """Menghitung skor BM25 hanya pada dokumen yang muncul di posting list query."""
+        if self.n_docs == 0:
+            return {}
+        q_toks = _topic_tokens(query)
+        if not q_toks:
+            return {}
+        scores: dict[int, float] = {}
+        avg_dl = max(1.0, self.avg_dl)
+        k1 = self.k1
+        b = self.b
+        for term in q_toks:
+            posting = self.postings.get(term)
+            if not posting:
+                continue
+            df = len(posting)
+            idf = math.log(1.0 + (self.n_docs - df + 0.5) / (df + 0.5))
+            for idx, f in posting:
+                dl = self.doc_lens[idx]
+                denom = f + k1 * (1.0 - b + b * (dl / avg_dl))
+                scores[idx] = scores.get(idx, 0.0) + idf * ((f * (k1 + 1.0)) / max(1e-9, denom))
+        if not scores:
+            return {}
+        # Normalisasi absolut berbasis panjang topik query (bukan s / max_s agar 1 kata lemah tidak jadi 1.0!)
+        ceiling = max(3.6, min(len(q_toks), 4) * 2.15)
+        return {idx: min(1.0, s / ceiling) for idx, s in scores.items()}
 
     def score_all(self, query: str) -> list[float]:
         if self.n_docs == 0:
             return []
-        q_toks = _topic_tokens(query)
-        if not q_toks:
+        sparse = self.score_sparse(query)
+        if not sparse:
             return [0.0] * self.n_docs
-        scores = [0.0] * self.n_docs
-        for term in q_toks:
-            df = self.doc_freqs.get(term, 0)
-            if df == 0:
-                continue
-            idf = math.log(1.0 + (self.n_docs - df + 0.5) / (df + 0.5))
-            for idx, tf_map in enumerate(self.doc_terms):
-                f = tf_map.get(term, 0)
-                if f == 0:
-                    continue
-                dl = self.doc_lens[idx]
-                denom = f + self.k1 * (1.0 - self.b + self.b * (dl / max(1.0, self.avg_dl)))
-                scores[idx] += idf * ((f * (self.k1 + 1.0)) / max(1e-9, denom))
-        # Normalisasi absolut berbasis panjang topik query (bukan s / max_s agar 1 kata lemah tidak jadi 1.0!)
-        ceiling = max(3.6, min(len(q_toks), 4) * 2.15)
-        return [min(1.0, s / ceiling) for s in scores]
+        out = [0.0] * self.n_docs
+        for idx, val in sparse.items():
+            out[idx] = val
+        return out
 
 
 AUTHORITY_WEIGHTS: dict[str, float] = {
@@ -187,11 +205,20 @@ AUTHORITY_WEIGHTS: dict[str, float] = {
 
 
 class HybridRetriever:
-    """Mesin Hybrid Retrieval (Exact Symbol + BM25 + TF-IDF + Fuzzy + RRF Rerank)."""
+    """Mesin Hybrid Retrieval (Exact Symbol + Inverted BM25 + TF-IDF + 2-Stage Fuzzy/RRF Rerank)."""
 
-    def __init__(self, kb: KnowledgeBase, db: IndexDatabase) -> None:
+    def __init__(
+        self,
+        kb: KnowledgeBase,
+        db: IndexDatabase,
+        max_indexed_docs: int = 5000,
+        candidate_pool_size: int = 120,
+    ) -> None:
         self.kb = kb
         self.db = db
+        self.max_indexed_docs = max(100, int(max_indexed_docs))
+        self.candidate_pool_size = max(40, int(candidate_pool_size))
+        self._lock = threading.RLock()
         self._corpus_items: list[dict[str, Any]] = []
         self._bm25 = _BM25Index()
         self._vectorizer: TfidfVectorizer | None = None
@@ -199,7 +226,7 @@ class HybridRetriever:
         self.rebuild()
 
     def rebuild(self) -> int:
-        """Membangun ulang indeks BM25 & TF-IDF dari KB + dokumen lokal terindeks."""
+        """Membangun ulang indeks BM25 & TF-IDF secara atomic dan thread-safe."""
         items: list[dict[str, Any]] = []
 
         # 1. Knowledge Base entries
@@ -232,11 +259,13 @@ class HybridRetriever:
                 }
             )
 
-        # 2. Dokumen lokal SDK / package terindeks di SQLite
+        # 2. Dokumen lokal SDK / package terindeks di SQLite (tanpa batas 400 baris statis)
         try:
             with self.db.connect() as conn:
                 rows = conn.execute(
-                    "SELECT id, title, language, source_name, sdk_version, doc_type, content FROM documents LIMIT 400"
+                    "SELECT id, title, language, source_name, sdk_version, doc_type, content "
+                    "FROM documents ORDER BY updated_at DESC LIMIT ?",
+                    (self.max_indexed_docs,),
                 ).fetchall()
             for r in rows:
                 src_name = str(r["source_name"] or "Local Docs")
@@ -266,20 +295,27 @@ class HybridRetriever:
         except Exception:
             pass
 
-        self._corpus_items = items
         corpus = [it["doc_text"] for it in items]
-        self._bm25.fit(corpus)
+        new_bm25 = _BM25Index()
+        new_bm25.fit(corpus)
         if corpus:
-            self._vectorizer = TfidfVectorizer(
+            new_vec = TfidfVectorizer(
                 lowercase=True,
                 ngram_range=(1, 2),
                 sublinear_tf=True,
                 token_pattern=r"(?u)\b[a-zA-Z0-9_+#.-]{2,}\b",
             )
-            self._tfidf_matrix = self._vectorizer.fit_transform(corpus)
+            new_matrix = new_vec.fit_transform(corpus)
         else:
-            self._vectorizer = None
-            self._tfidf_matrix = None
+            new_vec = None
+            new_matrix = None
+
+        # Atomic swap di bawah RLock agar request retrieve() paralel tidak pernah membaca indeks separuh jadi
+        with self._lock:
+            self._corpus_items = items
+            self._bm25 = new_bm25
+            self._vectorizer = new_vec
+            self._tfidf_matrix = new_matrix
         return len(items)
 
     def _query_exact_symbols(self, query: str, language: str | None) -> list[RetrievedEvidence]:
@@ -397,24 +433,80 @@ class HybridRetriever:
         # 1. Exact SDK Symbol matches
         results.extend(self._query_exact_symbols(q_clean, norm_lang))
 
-        # 2. BM25 + TF-IDF + Fuzzy pada corpus KB + Docs
-        if self._corpus_items and self._vectorizer is not None and self._tfidf_matrix is not None:
+        # 2. Stage-1 Fast Candidate Recall (Inverted BM25 + Sparse TF-IDF) -> Stage-2 Fuzzy + RRF Rerank
+        with self._lock:
+            corpus_items = self._corpus_items
+            bm25 = self._bm25
+            vectorizer = self._vectorizer
+            tfidf_matrix = self._tfidf_matrix
+
+        if corpus_items and vectorizer is not None and tfidf_matrix is not None:
             topic_toks = _topic_tokens(q_low)
             topic_query = " ".join(topic_toks) if topic_toks else q_clean
-            bm25_scores = self._bm25.score_all(q_clean)
-            tfidf_scores = cosine_similarity(self._vectorizer.transform([topic_query]), self._tfidf_matrix).flatten()
-            fuzzy_scores = [self._fuzzy_score(q_low, topic_toks or q_toks, it) for it in self._corpus_items]
+            bm25_sparse = bm25.score_sparse(q_clean)
+            tfidf_scores = cosine_similarity(vectorizer.transform([topic_query]), tfidf_matrix).flatten()
 
-            # Hitung rank per metode untuk Reciprocal Rank Fusion (RRF, k=60)
-            n = len(self._corpus_items)
-            bm25_ranks = {idx: rank for rank, idx in enumerate(sorted(range(n), key=lambda i: bm25_scores[i], reverse=True), start=1)}
-            tfidf_ranks = {idx: rank for rank, idx in enumerate(sorted(range(n), key=lambda i: float(tfidf_scores[i]), reverse=True), start=1)}
-            fuzzy_ranks = {idx: rank for rank, idx in enumerate(sorted(range(n), key=lambda i: fuzzy_scores[i], reverse=True), start=1)}
+            n = len(corpus_items)
+            if n <= self.candidate_pool_size:
+                candidate_indices = list(range(n))
+            else:
+                half_pool = max(30, self.candidate_pool_size // 2)
+                top_bm25 = sorted(bm25_sparse.keys(), key=lambda i: bm25_sparse[i], reverse=True)[:half_pool]
+                # Ambil kandidat TF-IDF > 0 teratas menggunakan argpartition / sort ringan
+                nonzero_tfidf = [int(i) for i in range(n) if float(tfidf_scores[i]) > 0.0]
+                top_tfidf = sorted(nonzero_tfidf, key=lambda i: float(tfidf_scores[i]), reverse=True)[:half_pool]
+                cand_set = dict.fromkeys(top_bm25 + top_tfidf)
 
-            for idx, it in enumerate(self._corpus_items):
-                b_sc = float(bm25_scores[idx])
+                # Safety-net untuk query typo berat (bila exact BM25/TF-IDF sangat sedikit):
+                # tambahkan kandidat yang cocok bahasanya hingga batas pool agar fuzzy tetap menangkap typo.
+                if len(cand_set) < 20:
+                    max_fallback = max(self.candidate_pool_size, 200)
+                    for idx, it in enumerate(corpus_items):
+                        if len(cand_set) >= max_fallback:
+                            break
+                        if not norm_lang or it["language"] in (norm_lang, "general"):
+                            cand_set[idx] = None
+                    if len(cand_set) < max_fallback:
+                        for idx in range(min(n, max_fallback)):
+                            cand_set[idx] = None
+                candidate_indices = list(cand_set.keys())
+
+            fuzzy_map: dict[int, float] = {
+                idx: self._fuzzy_score(q_low, topic_toks or q_toks, corpus_items[idx])
+                for idx in candidate_indices
+            }
+
+            # Hitung rank per metode pada kandidat Stage-2 untuk Reciprocal Rank Fusion (RRF, k=60)
+            bm25_ranks = {
+                idx: rank
+                for rank, idx in enumerate(
+                    sorted(candidate_indices, key=lambda i: bm25_sparse.get(i, 0.0), reverse=True),
+                    start=1,
+                )
+            }
+            tfidf_ranks = {
+                idx: rank
+                for rank, idx in enumerate(
+                    sorted(candidate_indices, key=lambda i: float(tfidf_scores[i]), reverse=True),
+                    start=1,
+                )
+            }
+            fuzzy_ranks = {
+                idx: rank
+                for rank, idx in enumerate(
+                    sorted(candidate_indices, key=lambda i: fuzzy_map[i], reverse=True),
+                    start=1,
+                )
+            }
+
+            user_var_toks = {m.group(1).lower() for m in _USER_VAR_CONTEXT_RE.finditer(q_clean)} if topic_toks else set()
+            eval_topics = ([tok for tok in topic_toks if tok not in user_var_toks] or topic_toks) if topic_toks else []
+
+            for idx in candidate_indices:
+                it = corpus_items[idx]
+                b_sc = float(bm25_sparse.get(idx, 0.0))
                 t_sc = float(tfidf_scores[idx])
-                f_sc = float(fuzzy_scores[idx])
+                f_sc = float(fuzzy_map[idx])
                 # Normalisasi RRF ke [0, 1] relatif terhadap rank #1 di ketiga sinyal
                 rrf_raw = (1.0 / (60 + bm25_ranks[idx])) + (1.0 / (60 + tfidf_ranks[idx])) + (1.0 / (60 + fuzzy_ranks[idx]))
                 rrf_norm = rrf_raw / (3.0 / 61.0)
@@ -428,16 +520,14 @@ class HybridRetriever:
                 # Bila query menyebut entitas/API asing (df==0, mis. 'quantumdb' / 'AstroBladeX')
                 # bukan nama variabel kustom user (`bernama X`, `class X`, `dari X.json`)
                 # dan kecocokan topik lemah -> turunkan skor agar gerbang ABSTAIN bekerja jujur!
-                if topic_toks:
-                    user_var_toks = {m.group(1).lower() for m in _USER_VAR_CONTEXT_RE.finditer(q_clean)}
-                    eval_topics = [tok for tok in topic_toks if tok not in user_var_toks] or topic_toks
+                if eval_topics:
                     doc_low = it["doc_text"].lower()
                     matched_topics = [tok for tok in eval_topics if tok in doc_low]
                     topic_cov = len(matched_topics) / len(eval_topics)
                     unknown_entities = [
                         tok
                         for tok in eval_topics
-                        if self._bm25.doc_freqs.get(tok, 0) == 0
+                        if bm25.doc_freqs.get(tok, 0) == 0
                         and len(tok) >= 6
                         and tok not in doc_low
                     ]

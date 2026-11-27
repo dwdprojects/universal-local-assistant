@@ -3191,10 +3191,37 @@ def create_app(
         payload = request.get_json(silent=True) or {}
         scope = str(payload.get("scope", "all_cache")).strip().lower()
         keep_session = payload.get("keep_session_id")
-        if scope not in ("media", "sessions", "logs", "all_cache"):
-            return jsonify({"status": "error", "error": "Scope tidak valid (gunakan media, sessions, logs, atau all_cache)."}), 400
+        if scope not in ("media", "sessions", "logs", "recordings", "artifacts", "all_cache"):
+            return (
+                jsonify(
+                    {
+                        "status": "error",
+                        "error": "Scope tidak valid (gunakan media, sessions, logs, recordings, artifacts, atau all_cache).",
+                    }
+                ),
+                400,
+            )
         res = brain.clear_cache(scope=scope, keep_session_id=keep_session)
         return jsonify(res)
+
+    @app.post("/brain/maintenance")
+    def brain_run_maintenance() -> Any:
+        payload = request.get_json(silent=True) or {}
+        keep_session = payload.get("keep_session_id")
+        vacuum = bool(payload.get("vacuum", False))
+        brain_res = brain.auto_prune(keep_session_id=keep_session)
+        web_removed = online_docs.prune_expired_cache()
+        db_prune = learning_db.prune_old_records(vacuum=vacuum)
+        idx_wal = db.checkpoint_wal(truncate=True)
+        return jsonify(
+            {
+                "status": "ok",
+                "brain_prune": brain_res,
+                "web_cache_removed": web_removed,
+                "learning_db_prune": db_prune,
+                "index_db_wal": idx_wal,
+            }
+        )
 
     @app.post("/brain/record-accept")
     def brain_record_accept() -> Any:
@@ -3783,10 +3810,24 @@ def create_app(
 
 
 if __name__ == "__main__":
+    import threading
+
     host = os.environ.get("ULA_HOST", "127.0.0.1")
     port = int(os.environ.get("ULA_PORT", "5000"))
     flask_app = create_app()
+    ula_ctx = flask_app.extensions["ula"]
+
+    def _startup_maintenance() -> None:
+        try:
+            ula_ctx["brain"].auto_prune()
+            ula_ctx["online_docs"].prune_expired_cache()
+            ula_ctx["learning_db"].prune_old_records(vacuum=False)
+            ula_ctx["db"].checkpoint_wal(truncate=True)
+        except Exception:
+            pass
+
+    threading.Thread(target=_startup_maintenance, daemon=True, name="ula-maintenance").start()
     # Mulai pemindaian inkremental data lokal PC di latar belakang (non-blocking, 100% offline & aman)
-    flask_app.extensions["ula"]["pc_indexer"].start_background_scan()
+    ula_ctx["pc_indexer"].start_background_scan()
     print(f"[Universal Local Coding Assistant] Backend berjalan lokal di http://{host}:{port}", flush=True)
     flask_app.run(host=host, port=port, debug=False, threaded=True)

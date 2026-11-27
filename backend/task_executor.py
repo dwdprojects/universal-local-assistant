@@ -13,6 +13,7 @@ Fitur keamanan wajib (Bagian 3.4):
 from __future__ import annotations
 
 import logging
+from logging.handlers import RotatingFileHandler
 import re
 import shlex
 import shutil
@@ -150,7 +151,12 @@ class TaskExecutor:
         self.logger = logging.getLogger("universal_assistant.task_executor")
         self.logger.setLevel(logging.INFO)
         if not self.logger.handlers:
-            handler = logging.FileHandler(self.log_file, encoding="utf-8")
+            handler = RotatingFileHandler(
+                self.log_file,
+                maxBytes=5 * 1024 * 1024,
+                backupCount=3,
+                encoding="utf-8",
+            )
             formatter = logging.Formatter(
                 "%(asctime)s [%(levelname)s] %(message)s", "%Y-%m-%d %H:%M:%S"
             )

@@ -335,3 +335,119 @@ class InteractionLogDB:
             "quarantined_candidates": quarantined_cnt,
         }
 
+    def checkpoint_wal(self, truncate: bool = True) -> dict[str, Any]:
+        """Menjalankan WAL checkpoint agar file `learning.db-wal` tetap ramping."""
+        mode = "TRUNCATE" if truncate else "PASSIVE"
+        try:
+            with self.connect() as conn:
+                row = conn.execute(f"PRAGMA wal_checkpoint({mode});").fetchone()
+            return {
+                "ok": True,
+                "mode": mode,
+                "busy": int(row[0]) if row else 0,
+                "log_frames": int(row[1]) if row else 0,
+                "checkpointed_frames": int(row[2]) if row else 0,
+            }
+        except sqlite3.Error as exc:
+            return {"ok": False, "mode": mode, "error": str(exc)}
+
+    def prune_old_records(
+        self,
+        max_interactions: int = 5000,
+        max_age_days: int = 90,
+        max_events: int = 2000,
+        max_eval_history: int = 200,
+        vacuum: bool = False,
+    ) -> dict[str, Any]:
+        """Membersihkan baris lama di `learning.db` tanpa menghapus feedback/kandidat aktif.
+
+        Aturan retensi aman:
+        - `interactions` yang memiliki feedback/koreksi atau dirujuk `pending_candidates` dipertahankan.
+        - `interactions` biasa di atas `max_age_days` atau di luar `max_interactions` terbaru dihapus.
+        - `learning_events` dibatasi ke `max_events` baris terbaru.
+        - `eval_history` dibatasi ke `max_eval_history` baris terbaru.
+        - Kandidat `pending` & `quarantined` tidak pernah dihapus otomatis.
+        """
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=max(1, int(max_age_days)))).isoformat()
+        deleted_interactions = 0
+        deleted_events = 0
+        deleted_evals = 0
+
+        with self.connect() as conn:
+            # 1. Hapus interaksi lama tanpa feedback & tidak sedang dirujuk kandidat aktif
+            cur1 = conn.execute(
+                """
+                DELETE FROM interactions
+                WHERE created_at < ?
+                  AND COALESCE(feedback_rating, '') = ''
+                  AND COALESCE(feedback_correction, '') = ''
+                  AND id NOT IN (
+                      SELECT source_interaction_id FROM pending_candidates
+                      WHERE source_interaction_id IS NOT NULL
+                  )
+                """,
+                (cutoff,),
+            )
+            deleted_interactions += cur1.rowcount
+
+            # 2. Batasi total jumlah baris interactions biasa ke max_interactions terbaru
+            cur2 = conn.execute(
+                """
+                DELETE FROM interactions
+                WHERE COALESCE(feedback_rating, '') = ''
+                  AND COALESCE(feedback_correction, '') = ''
+                  AND id NOT IN (
+                      SELECT source_interaction_id FROM pending_candidates
+                      WHERE source_interaction_id IS NOT NULL
+                  )
+                  AND id NOT IN (
+                      SELECT id FROM interactions ORDER BY id DESC LIMIT ?
+                  )
+                """,
+                (max(100, int(max_interactions)),),
+            )
+            deleted_interactions += cur2.rowcount
+
+            # 3. Pangkas learning_events berlebih
+            cur3 = conn.execute(
+                """
+                DELETE FROM learning_events
+                WHERE id NOT IN (
+                    SELECT id FROM learning_events ORDER BY id DESC LIMIT ?
+                )
+                """,
+                (max(100, int(max_events)),),
+            )
+            deleted_events = cur3.rowcount
+
+            # 4. Pangkas eval_history berlebih
+            cur4 = conn.execute(
+                """
+                DELETE FROM eval_history
+                WHERE id NOT IN (
+                    SELECT id FROM eval_history ORDER BY id DESC LIMIT ?
+                )
+                """,
+                (max(20, int(max_eval_history)),),
+            )
+            deleted_evals = cur4.rowcount
+
+        total_deleted = deleted_interactions + deleted_events + deleted_evals
+        if vacuum and total_deleted > 0:
+            try:
+                conn = self.connect()
+                try:
+                    conn.execute("VACUUM;")
+                finally:
+                    conn.close()
+            except sqlite3.Error:
+                pass
+        wal_res = self.checkpoint_wal(truncate=True)
+        return {
+            "deleted_interactions": deleted_interactions,
+            "deleted_events": deleted_events,
+            "deleted_eval_history": deleted_evals,
+            "total_deleted": total_deleted,
+            "wal_checkpoint": wal_res,
+        }
+

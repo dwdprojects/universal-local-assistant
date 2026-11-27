@@ -16,6 +16,7 @@ file_path, endpoint_url) menggunakan regex untuk mengisi template Jinja2.
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -54,6 +55,7 @@ class NLPEngine:
     ) -> None:
         self.kb = knowledge_base
         self.confidence_threshold = confidence_threshold
+        self._lock = threading.RLock()
         self.language_detector = LanguageDetector(self.kb.get_languages())
         self.intent_pipeline: Pipeline | None = None
         self.is_trained = False
@@ -61,14 +63,14 @@ class NLPEngine:
         self.train()
 
     def train(self) -> dict[str, Any]:
-        """Melatih ulang klasifikator intent (TfidfVectorizer + MultinomialNB).
+        """Melatih ulang klasifikator intent (TfidfVectorizer + MultinomialNB) secara atomic & thread-safe.
 
         Sumber data latih:
         1. `intent_seeds` di knowledge_base.json
         2. Seluruh `question_examples` dan kombinasi `keywords` dari `entries`
            (termasuk entry baru dari fitur Self-Learning `/learn`).
         """
-        self.language_detector.reload(self.kb.get_languages())
+        languages = self.kb.get_languages()
 
         texts: list[str] = []
         labels: list[str] = []
@@ -98,13 +100,15 @@ class NLPEngine:
                     labels.append(intent_name)
 
         if not texts or len(set(labels)) < 1:
-            self.intent_pipeline = None
-            self.is_trained = False
-            self.trained_sample_count = 0
+            with self._lock:
+                self.language_detector.reload(languages)
+                self.intent_pipeline = None
+                self.is_trained = False
+                self.trained_sample_count = 0
             return {"trained": False, "samples": 0, "classes": 0}
 
         # Gunakan TfidfVectorizer (word unigram+bigram) + MultinomialNB
-        self.intent_pipeline = Pipeline(
+        new_pipeline = Pipeline(
             steps=[
                 (
                     "tfidf",
@@ -118,9 +122,12 @@ class NLPEngine:
                 ("clf", MultinomialNB(alpha=0.35)),
             ]
         )
-        self.intent_pipeline.fit(texts, labels)
-        self.is_trained = True
-        self.trained_sample_count = len(texts)
+        new_pipeline.fit(texts, labels)
+        with self._lock:
+            self.language_detector.reload(languages)
+            self.intent_pipeline = new_pipeline
+            self.is_trained = True
+            self.trained_sample_count = len(texts)
 
         return {
             "trained": True,
@@ -135,11 +142,14 @@ class NLPEngine:
 
     def _predict_intent(self, text_norm: str) -> tuple[str, float, list[tuple[str, float]]]:
         """Memprediksi intent menggunakan MultinomialNB + aturan penguat ringan."""
-        if not self.is_trained or self.intent_pipeline is None:
+        with self._lock:
+            pipeline = self.intent_pipeline
+            is_trained = self.is_trained
+        if not is_trained or pipeline is None:
             return "general_qa", 0.0, []
 
-        probas = self.intent_pipeline.predict_proba([text_norm])[0]
-        classes = list(self.intent_pipeline.classes_)
+        probas = pipeline.predict_proba([text_norm])[0]
+        classes = list(pipeline.classes_)
         scored = dict(zip(classes, [float(p) for p in probas]))
 
         # Penguat pola eksplisit agar intent teknis kritis tetap akurat meski kelas banyak

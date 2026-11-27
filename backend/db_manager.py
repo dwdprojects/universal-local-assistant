@@ -163,7 +163,25 @@ class IndexDatabase:
                 """,
                 rows,
             )
+        if len(rows) >= 50:
+            self.checkpoint_wal(truncate=True)
         return len(rows)
+
+    def checkpoint_wal(self, truncate: bool = True) -> dict[str, Any]:
+        """Menjalankan SQLite WAL checkpoint agar file `index.db-wal` tidak membengkak."""
+        mode = "TRUNCATE" if truncate else "PASSIVE"
+        try:
+            with self.connect() as conn:
+                row = conn.execute(f"PRAGMA wal_checkpoint({mode});").fetchone()
+            return {
+                "ok": True,
+                "mode": mode,
+                "busy": int(row[0]) if row else 0,
+                "log_frames": int(row[1]) if row else 0,
+                "checkpointed_frames": int(row[2]) if row else 0,
+            }
+        except sqlite3.Error as exc:
+            return {"ok": False, "mode": mode, "error": str(exc)}
 
     def upsert_document(
         self,

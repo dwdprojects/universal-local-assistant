@@ -21,8 +21,9 @@ import json
 import re
 import shutil
 import threading
+import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -364,6 +365,17 @@ class BrainManager:
 
             log_file = self.data_dir / "execution.log"
             logs_bytes = log_file.stat().st_size if log_file.exists() else 0
+            for rotated in self.data_dir.glob("execution.log.*"):
+                if rotated.is_file():
+                    try:
+                        logs_bytes += rotated.stat().st_size
+                    except OSError:
+                        pass
+
+            recordings_dir = self.data_dir / "browser_recordings"
+            recordings_bytes = _dir_size_bytes(recordings_dir)
+            artifacts_dir = self.data_dir / "html_artifacts"
+            artifacts_bytes = _dir_size_bytes(artifacts_dir)
 
             index_db = self.data_dir / "index.db"
             index_bytes = sum(
@@ -376,8 +388,8 @@ class BrainManager:
                 if p.exists()
             )
 
-            # Total cache yang aman dibersihkan = brain sessions + media screenshots + execution log
-            cache_bytes = sessions_bytes + media_bytes + logs_bytes
+            # Total cache yang aman dibersihkan = brain sessions + media + recordings + html artifacts + log
+            cache_bytes = sessions_bytes + media_bytes + logs_bytes + recordings_bytes + artifacts_bytes
             total_data_bytes = cache_bytes + index_bytes
             exact_cache_mb = cache_bytes / (1024 * 1024)
             cache_mb = round(exact_cache_mb, 2)
@@ -389,6 +401,8 @@ class BrainManager:
                 "media_files_count": media_files_count,
                 "sessions_bytes": sessions_bytes,
                 "media_bytes": media_bytes,
+                "recordings_bytes": recordings_bytes,
+                "artifacts_bytes": artifacts_bytes,
                 "logs_bytes": logs_bytes,
                 "index_db_bytes": index_bytes,
                 "cache_bytes": cache_bytes,
@@ -407,10 +421,12 @@ class BrainManager:
         """Membersihkan cache lokal secara selektif tanpa menyentuh `knowledge_base.json`.
 
         scope:
-        - 'media'      : hanya hapus gambar/screenshot di `brain/*/media/`
+        - 'media'      : hanya hapus gambar/screenshot di `brain/*/media/` & `web_cache/`
         - 'sessions'   : hapus seluruh sesi lama (kecuali `keep_session_id` bila diberikan)
-        - 'logs'       : kosongkan `data/execution.log`
-        - 'all_cache'  : bersihkan media + semua sesi brain + execution.log
+        - 'logs'       : kosongkan `data/execution.log` & arsip rotasinya
+        - 'recordings' : hapus rekaman `data/browser_recordings/`
+        - 'artifacts'  : hapus laporan `data/html_artifacts/`
+        - 'all_cache'  : bersihkan seluruh kategori di atas sekaligus
         """
         before = self.get_cache_stats()
         keep_sid = self.sanitize_session_id(keep_session_id) if keep_session_id else None
@@ -449,11 +465,39 @@ class BrainManager:
                     shutil.rmtree(sdir, ignore_errors=True)
                     removed_sessions += 1
 
+            if scope in ("recordings", "all_cache"):
+                rec_dir = self.data_dir / "browser_recordings"
+                if rec_dir.exists() and rec_dir.is_dir():
+                    for item in list(rec_dir.iterdir()):
+                        if item.is_dir():
+                            shutil.rmtree(item, ignore_errors=True)
+                            removed_files += 1
+                        elif item.is_file():
+                            item.unlink(missing_ok=True)
+                            removed_files += 1
+
+            if scope in ("artifacts", "all_cache"):
+                art_dir = self.data_dir / "html_artifacts"
+                if art_dir.exists() and art_dir.is_dir():
+                    for item in list(art_dir.iterdir()):
+                        if item.is_dir():
+                            shutil.rmtree(item, ignore_errors=True)
+                            removed_files += 1
+                        elif item.is_file():
+                            item.unlink(missing_ok=True)
+                            removed_files += 1
+
             if scope in ("logs", "all_cache"):
                 log_file = self.data_dir / "execution.log"
                 if log_file.exists():
                     try:
                         log_file.write_text("", encoding="utf-8")
+                    except OSError:
+                        pass
+                for rotated in self.data_dir.glob("execution.log.*"):
+                    try:
+                        rotated.unlink(missing_ok=True)
+                        removed_files += 1
                     except OSError:
                         pass
 
@@ -467,4 +511,97 @@ class BrainManager:
             "freed_bytes": freed_bytes,
             "freed_mb": round(freed_bytes / (1024 * 1024), 2),
             "stats_after": after,
+        }
+
+    def auto_prune(
+        self,
+        max_sessions: int = 50,
+        max_session_age_days: int = 60,
+        max_recordings: int = 25,
+        max_artifacts: int = 50,
+        keep_session_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Pemeliharaan retensi otomatis agar disk `backend/data/` tetap terkendali jangka panjang."""
+        keep_sid = self.sanitize_session_id(keep_session_id) if keep_session_id else None
+        cutoff_dt = datetime.now(timezone.utc) - timedelta(days=max(1, int(max_session_age_days)))
+        cutoff_ts = time.time() - max(1, int(max_session_age_days)) * 86400
+        pruned_sessions = 0
+        pruned_recordings = 0
+        pruned_artifacts = 0
+
+        with self._lock:
+            # 1. Pangkas sesi brain lama (> max_session_age_days atau di luar max_sessions terbaru)
+            if self.brain_dir.exists():
+                session_entries: list[tuple[float, Path]] = []
+                for sdir in self.brain_dir.iterdir():
+                    if not sdir.is_dir() or sdir.name == "web_cache":
+                        continue
+                    if keep_sid and sdir.name == keep_sid:
+                        continue
+                    sfile = sdir / "session.json"
+                    try:
+                        ts = sfile.stat().st_mtime if sfile.exists() else sdir.stat().st_mtime
+                    except OSError:
+                        ts = 0.0
+                    # Jika tersedia updated_at di session.json, pakai bila valid
+                    if sfile.exists():
+                        try:
+                            meta = json.loads(sfile.read_text(encoding="utf-8"))
+                            raw_u = str(meta.get("updated_at") or "")
+                            if raw_u:
+                                dt = datetime.fromisoformat(raw_u.replace("Z", "+00:00"))
+                                if dt.tzinfo is None:
+                                    dt = dt.replace(tzinfo=timezone.utc)
+                                ts = dt.timestamp()
+                        except Exception:
+                            pass
+                    session_entries.append((ts, sdir))
+
+                session_entries.sort(key=lambda x: x[0], reverse=True)
+                for idx, (ts, sdir) in enumerate(session_entries):
+                    if idx >= max(5, int(max_sessions)) or ts < cutoff_dt.timestamp():
+                        shutil.rmtree(sdir, ignore_errors=True)
+                        pruned_sessions += 1
+
+            # 2. Batasi jumlah folder/file rekaman browser
+            rec_dir = self.data_dir / "browser_recordings"
+            if rec_dir.exists() and rec_dir.is_dir():
+                rec_items: list[tuple[float, Path]] = []
+                for item in rec_dir.iterdir():
+                    try:
+                        rec_items.append((item.stat().st_mtime, item))
+                    except OSError:
+                        continue
+                rec_items.sort(key=lambda x: x[0], reverse=True)
+                for idx, (ts, item) in enumerate(rec_items):
+                    if idx >= max(5, int(max_recordings)) or ts < cutoff_ts:
+                        if item.is_dir():
+                            shutil.rmtree(item, ignore_errors=True)
+                        else:
+                            item.unlink(missing_ok=True)
+                        pruned_recordings += 1
+
+            # 3. Batasi jumlah file html_artifacts
+            art_dir = self.data_dir / "html_artifacts"
+            if art_dir.exists() and art_dir.is_dir():
+                art_items: list[tuple[float, Path]] = []
+                for item in art_dir.iterdir():
+                    try:
+                        art_items.append((item.stat().st_mtime, item))
+                    except OSError:
+                        continue
+                art_items.sort(key=lambda x: x[0], reverse=True)
+                for idx, (ts, item) in enumerate(art_items):
+                    if idx >= max(10, int(max_artifacts)) or ts < cutoff_ts:
+                        if item.is_dir():
+                            shutil.rmtree(item, ignore_errors=True)
+                        else:
+                            item.unlink(missing_ok=True)
+                        pruned_artifacts += 1
+
+        return {
+            "pruned_sessions": pruned_sessions,
+            "pruned_recordings": pruned_recordings,
+            "pruned_artifacts": pruned_artifacts,
+            "total_pruned": pruned_sessions + pruned_recordings + pruned_artifacts,
         }
