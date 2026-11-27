@@ -201,16 +201,37 @@ class CodeVerifier:
                 rustc_bin = shutil.which("rustc")
                 if not rustc_bin:
                     return CodeVerificationResult("not_testable", "rust", "rustc", "Binary `rustc` tidak ditemukan di PATH.", int((time.monotonic() - started) * 1000))
+                if re.search(
+                    r"\b(?:use\s+(?:tokio|serde|serde_json|axum|reqwest|actix_web|hyper|futures|anyhow|thiserror|clap|sqlx|diesel|rocket|warp|tonic|tracing)::|#\[(?:tokio|serde|actix_web))",
+                    raw,
+                ):
+                    return CodeVerificationResult(
+                        "not_testable",
+                        "rust",
+                        "rustc --edition 2021",
+                        "Snippet bergantung pada crate Cargo eksternal (tidak bisa dikompilasi terisolasi tanpa Cargo.toml).",
+                        int((time.monotonic() - started) * 1000),
+                    )
                 target = tmp / "snippet.rs"
                 target.write_text(raw + "\n", encoding="utf-8")
                 ok, log = self._run_cmd(
-                    [rustc_bin, "--crate-type", "lib", "--emit=metadata", "-o", str(tmp / "lib.rmeta"), str(target)],
+                    [
+                        rustc_bin,
+                        "--edition",
+                        "2021",
+                        "--crate-type",
+                        "lib",
+                        "--emit=metadata",
+                        "-o",
+                        str(tmp / "lib.rmeta"),
+                        str(target),
+                    ],
                     tmp,
                 )
                 return CodeVerificationResult(
                     "passed" if ok else "failed",
                     "rust",
-                    "rustc --emit=metadata",
+                    "rustc --edition 2021 --emit=metadata",
                     log,
                     int((time.monotonic() - started) * 1000),
                 )
