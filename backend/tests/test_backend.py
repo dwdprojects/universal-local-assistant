@@ -1978,6 +1978,24 @@ class UniversalAssistantBackendTest(unittest.TestCase):
             ).encode("utf-8")
         ).decode("ascii")
 
+        mock_sources_path = self.tmp / "mock_harvester_sources.json"
+        mock_sources_path.write_text(
+            json.dumps(
+                {
+                    "allowed_oss_licenses": ["MIT", "Apache-2.0", "BSD-3-Clause"],
+                    "limits": {"max_new_entries_per_run": 10, "max_code_chars": 1600, "max_answer_chars": 900},
+                    "github_discovery_topics": [
+                        {"language": "python", "query": "topic:demo language:python", "intent_hint": "general_qa", "per_page": 3}
+                    ],
+                    "official_github_releases": [
+                        {"repo": "mock-org/mockframework", "language": "python", "label": "MockFramework Official"}
+                    ],
+                    "official_registries": {"pypi": ["mockhttpxlib"]},
+                }
+            ),
+            encoding="utf-8",
+        )
+
         def fake_http_get_json(url: str, _headers: dict[str, str]):
             if "api.github.com/search/repositories" in url:
                 return {
@@ -2024,24 +2042,27 @@ class UniversalAssistantBackendTest(unittest.TestCase):
                 return {"content": good_readme}
             if "/repos/oss-org/broken-py-demo/readme" in url:
                 return {"content": broken_readme}
-            if "/releases/latest" in url and "fastapi/fastapi" in url:
+            if "/releases/latest" in url and "mock-org/mockframework" in url:
                 return {
-                    "tag_name": "0.115.6",
-                    "html_url": "https://github.com/fastapi/fastapi/releases/tag/0.115.6",
+                    "tag_name": "2.4.1",
+                    "html_url": "https://github.com/mock-org/mockframework/releases/tag/2.4.1",
                     "published_at": "2026-11-20T00:00:00Z",
-                    "body": "Improves Pydantic v2 OpenAPI schema generation and dependency injection performance.",
+                    "body": "Improves schema generation and dependency injection performance.",
                 }
-            if "pypi.org/pypi/httpx/json" in url:
+            if "pypi.org/pypi/mockhttpxlib/json" in url:
                 return {
                     "info": {
-                        "version": "0.28.1",
-                        "summary": "The next generation async HTTP client for Python.",
-                        "requires_python": ">=3.9",
+                        "version": "1.9.0",
+                        "summary": "Async HTTP client library for Python.",
+                        "requires_python": ">=3.10",
                     }
                 }
             return None
 
-        harvester = OpenSourceKnowledgeHarvester(http_get_json=fake_http_get_json)
+        harvester = OpenSourceKnowledgeHarvester(
+            sources_path=mock_sources_path,
+            http_get_json=fake_http_get_json,
+        )
         hist_file = self.tmp / "learning_history.json"
         res = run_continuous_learning_cycle(
             kb_path=self.kb_copy,
@@ -2054,10 +2075,10 @@ class UniversalAssistantBackendTest(unittest.TestCase):
             dry_run=False,
         )
         self.assertTrue(res["ok"])
-        # MIT repo + Official FastAPI release + PyPI httpx dipromosikan; GPL dilewati; broken syntax ditolak CodeVerifier!
+        # MIT repo + Official MockFramework release + PyPI mockhttpxlib dipromosikan; GPL dilewati; broken syntax ditolak CodeVerifier!
         self.assertIn("oss_gh_python_oss_org_ultra_json_demo", res["promoted_ids"])
-        self.assertIn("official_rel_python_fastapi_0_115_6", res["promoted_ids"])
-        self.assertIn("official_pypi_httpx_0_28_1", res["promoted_ids"])
+        self.assertIn("official_rel_python_mockframework_2_4_1", res["promoted_ids"])
+        self.assertIn("official_pypi_mockhttpxlib_1_9_0", res["promoted_ids"])
         self.assertNotIn("oss_gh_python_oss_org_gpl_blocked_repo", res["promoted_ids"])
         self.assertTrue(any(r["id"] == "oss_gh_python_oss_org_broken_py_demo" for r in res["rejected_code"]))
         self.assertTrue(hist_file.exists())

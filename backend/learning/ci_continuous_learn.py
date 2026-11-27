@@ -44,10 +44,15 @@ def _is_duplicate_of_existing(cand: dict[str, Any], existing_entries: list[dict[
     cand_qs = [str(q).lower().strip() for q in (cand.get("question_examples") or []) if q]
     cand_lang = str(cand.get("language") or "general").lower()
     cand_kws = {str(k).lower().strip() for k in (cand.get("keywords") or []) if k}
+    cand_tags = set(cand.get("tags") or [])
+    is_versioned_official = bool(cand_tags & {"official_release", "official_registry"})
 
     for ex in existing_entries:
         if cand_id and str(ex.get("id") or "") == cand_id:
             return True
+        # Rilis / registry resmi yang memiliki ID berbeda (artinya versi baru!) bukan duplikat dari versi lama
+        if is_versioned_official:
+            continue
         if str(ex.get("language") or "").lower() != cand_lang:
             continue
         ex_kws = {str(k).lower().strip() for k in (ex.get("keywords") or []) if k}
