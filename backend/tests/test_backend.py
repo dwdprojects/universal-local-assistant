@@ -2459,6 +2459,17 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         self.assertEqual(chosen_vis, "qwen2.5vl:3b")
         self.assertTrue(is_vis_i)
 
+        # 8. Downscale gambar besar untuk efisiensi CPU Vision + pipeline 2-tahap (moondream -> qwen2.5-coder)
+        from local_llm_client import _downscale_image_b64_for_vision
+        import io as _io
+
+        big_buf = _io.BytesIO()
+        Image.new("RGB", (1600, 2400), color=(40, 120, 60)).save(big_buf, format="JPEG")
+        big_b64 = "data:image/jpeg;base64," + base64.b64encode(big_buf.getvalue()).decode("ascii")
+        resized_b64 = _downscale_image_b64_for_vision(big_b64, max_side=768)
+        with Image.open(_io.BytesIO(base64.b64decode(resized_b64))) as small_im:
+            self.assertLessEqual(max(small_im.size), 768)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

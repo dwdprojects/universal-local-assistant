@@ -10,12 +10,19 @@ PENTING:
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 import re
 import time
 from typing import Any
 from urllib.error import URLError
 from urllib.request import Request, urlopen
+
+try:
+    from PIL import Image as _PILImage
+except ImportError:  # pragma: no cover
+    _PILImage = None  # type: ignore[assignment]
 
 from domain_prompts import build_domain_system_prompt
 
@@ -228,12 +235,105 @@ def pick_installed_vision_model(
     return vision_candidates[0]
 
 
+def _downscale_image_b64_for_vision(raw_b64: str, max_side: int = 768) -> str:
+    """Memperkecil gambar resolusi tinggi (mis. 4 MB) ke maks 768px JPEG agar Vision LLM jauh lebih cepat di CPU."""
+    clean = raw_b64.split(",", 1)[1] if "," in raw_b64 else raw_b64
+    clean = clean.strip()
+    if not clean or _PILImage is None:
+        return clean
+    try:
+        raw_bytes = base64.b64decode(clean)
+        with _PILImage.open(io.BytesIO(raw_bytes)) as im:
+            rgb = im.convert("RGB")
+            w, h = rgb.size
+            if max(w, h) > max_side:
+                resample = getattr(_PILImage, "Resampling", _PILImage).LANCZOS
+                rgb.thumbnail((max_side, max_side), resample)
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=82, optimize=True)
+            return base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:
+        return clean
+
+
 class LocalOllamaClient:
     """Klien ringan untuk Ollama lokal (`127.0.0.1:11434`) dengan proteksi timeout."""
 
-    def __init__(self, base_url: str = "http://127.0.0.1:11434", timeout: int = 85) -> None:
+    def __init__(self, base_url: str = "http://127.0.0.1:11434", timeout: int = 120) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+
+    def describe_images_with_vision(
+        self,
+        images_base64: list[str],
+        vision_model: str,
+        user_question: str = "",
+        ollama_url: str | None = None,
+    ) -> dict[str, Any]:
+        """Tahap 1 Vision Eye: meminta model Vision lokal (mis. moondream/qwen2.5vl) mendeskripsikan isi gambar."""
+        started = time.monotonic()
+        cleaned_imgs = [
+            _downscale_image_b64_for_vision(b64, max_side=768)
+            for b64 in (images_base64 or [])[:2]
+            if b64 and b64.strip()
+        ]
+        if not cleaned_imgs:
+            return {"ok": False, "error": "Tidak ada data gambar untuk diproses Vision LLM."}
+
+        endpoint = f"{(ollama_url or self.base_url).rstrip('/')}/api/chat"
+        vision_prompt = (
+            "Look closely at this image and describe factually what you see in 3-5 clear sentences: "
+            "the main subject/objects, scenery or background, dominant colors, any UI layout/components "
+            "(if it is an app/website screenshot or design), and any visible text."
+        )
+        if user_question.strip():
+            vision_prompt += f" User question context: {user_question.strip()[:160]}"
+
+        body = json.dumps(
+            {
+                "model": vision_model,
+                "stream": False,
+                "keep_alive": "15m",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": vision_prompt,
+                        "images": cleaned_imgs,
+                    }
+                ],
+                "options": {
+                    "temperature": 0.1,
+                    "num_ctx": 2048,
+                    "num_predict": 240,
+                },
+            }
+        ).encode("utf-8")
+
+        req = Request(
+            endpoint,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=self.timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                desc = ((data.get("message") or {}).get("content") or "").strip()
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                if not desc:
+                    return {"ok": False, "vision_model": vision_model, "error": "Vision model mengembalikan deskripsi kosong."}
+                return {
+                    "ok": True,
+                    "vision_model": vision_model,
+                    "description": desc,
+                    "latency_ms": elapsed_ms,
+                }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "vision_model": vision_model,
+                "error": f"Gagal memanggil Vision model `{vision_model}`: {exc}",
+            }
 
     def resolve_model_for_request(
         self,
@@ -304,7 +404,7 @@ class LocalOllamaClient:
         # kirim juga gambar base64 mentah langsung lewat API multimodal Ollama!
         if images_base64 and is_vision_model(model):
             cleaned_imgs = [
-                b64.split(",", 1)[1] if "," in b64 else b64
+                _downscale_image_b64_for_vision(b64, max_side=768)
                 for b64 in images_base64[:2]
                 if b64 and b64.strip()
             ]

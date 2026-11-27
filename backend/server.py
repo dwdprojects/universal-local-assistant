@@ -1255,8 +1255,11 @@ def create_app(
 
                 # Untuk pertanyaan inspeksi singkat di CPU, batasi token output agar cepat selesai (< 8 detik)
                 eff_predict = int(hw_inference_profile.get("num_predict", 512))
-                if is_cpu_tier and (is_file_inspect or is_image_read):
-                    eff_predict = min(eff_predict, 220)
+                wants_code_from_media = bool(
+                    re.search(r"\b(buat|bikin|kode|code|html|css|flutter|python|ubah|edit|perbaiki)\b", msg_l)
+                )
+                if is_cpu_tier and (is_file_inspect or (is_image_read and not wants_code_from_media)):
+                    eff_predict = min(eff_predict, 280)
 
                 if norm_mode == "external_llm":
                     eff_url = (external_llm_url or "").strip()
@@ -1283,22 +1286,86 @@ def create_app(
                         language_hint=resp_dict.get("analysis", {}).get("language") or analysis.language,
                     )
                 else:
-                    eff_ollama_model, _is_vis = ollama_client.resolve_model_for_request(
+                    eff_ollama_model, is_vis_avail = ollama_client.resolve_model_for_request(
                         requested_model=ollama_model,
                         has_images=bool(raw_images_b64),
                         ollama_url=ollama_url,
                     )
-                    llm_res = ollama_client.generate(
-                        user_message=safe_message_for_memory or effective_query,
-                        model=eff_ollama_model,
-                        rag_context="\n\n".join(rag_parts),
-                        ollama_url=ollama_url,
-                        history=[] if is_file_inspect else session_mem.get("recent_messages", []),
-                        num_ctx=int(hw_inference_profile.get("num_ctx", 2048)),
-                        num_predict=eff_predict,
-                        images_base64=raw_images_b64,
-                        language_hint=resp_dict.get("analysis", {}).get("language") or analysis.language,
-                    )
+                    if raw_images_b64 and is_vis_avail and eff_ollama_model != ollama_model:
+                        # Pipeline 2-Tahap: Model Vision ringan (mis. moondream) melihat isi gambar ->
+                        # Model Coder (mis. qwen2.5-coder:3b) menyusun jawaban Bahasa Indonesia & kode Coding Agent!
+                        vis_res = ollama_client.describe_images_with_vision(
+                            images_base64=raw_images_b64,
+                            vision_model=eff_ollama_model,
+                            user_question=safe_message_for_memory or effective_query,
+                            ollama_url=ollama_url,
+                        )
+                        if vis_res.get("ok"):
+                            vis_desc = str(vis_res["description"]).strip()
+                            if image_analyses:
+                                image_analyses[0]["vision_description"] = vis_desc
+                                image_analyses[0]["vision_model"] = eff_ollama_model
+                            rag_parts.insert(
+                                0,
+                                f"PENGAMATAN VISUAL GAMBAR (dilihat langsung oleh model Vision lokal `{eff_ollama_model}` — "
+                                f"WAJIB jadikan fakta utama untuk menjawab dalam Bahasa Indonesia yang alami dan membantu coding bila diminta):\n"
+                                f"{vis_desc}",
+                            )
+                            llm_res = ollama_client.generate(
+                                user_message=safe_message_for_memory or effective_query,
+                                model=ollama_model,
+                                rag_context="\n\n".join(rag_parts),
+                                ollama_url=ollama_url,
+                                history=[] if is_file_inspect else session_mem.get("recent_messages", []),
+                                num_ctx=int(hw_inference_profile.get("num_ctx", 2048)),
+                                num_predict=max(eff_predict, 360),
+                                images_base64=[],
+                                language_hint=resp_dict.get("analysis", {}).get("language") or analysis.language,
+                            )
+                            if llm_res.get("ok"):
+                                llm_res["model"] = f"{eff_ollama_model} -> {ollama_model}"
+                                llm_res["latency_ms"] = int(vis_res.get("latency_ms", 0)) + int(llm_res.get("latency_ms", 0))
+                            else:
+                                llm_res = {
+                                    "ok": True,
+                                    "available": True,
+                                    "model": eff_ollama_model,
+                                    "latency_ms": int(vis_res.get("latency_ms", 0)),
+                                    "answer": f"**Hasil Pengamatan Vision Lokal (`{eff_ollama_model}`):**\n{vis_desc}",
+                                    "code": "",
+                                    "code_language": "plaintext",
+                                }
+                        else:
+                            llm_res = {
+                                "ok": False,
+                                "available": True,
+                                "model": eff_ollama_model,
+                                "latency_ms": 0,
+                                "error": vis_res.get("error", "Vision model lokal gagal memproses gambar."),
+                            }
+                    elif raw_images_b64 and not is_vis_avail and is_image_read and not ocr_chunks:
+                        llm_res = {
+                            "ok": False,
+                            "available": True,
+                            "model": ollama_model,
+                            "latency_ms": 0,
+                            "error": (
+                                f"Model `{ollama_model}` khusus teks/kode (belum mendukung Vision) dan tidak ada teks OCR pada gambar. "
+                                "Pasang model Vision lokal ringan: `ollama pull moondream` (atau `ollama pull qwen2.5vl:3b`)."
+                            ),
+                        }
+                    else:
+                        llm_res = ollama_client.generate(
+                            user_message=safe_message_for_memory or effective_query,
+                            model=eff_ollama_model,
+                            rag_context="\n\n".join(rag_parts),
+                            ollama_url=ollama_url,
+                            history=[] if is_file_inspect else session_mem.get("recent_messages", []),
+                            num_ctx=int(hw_inference_profile.get("num_ctx", 2048)),
+                            num_predict=eff_predict,
+                            images_base64=raw_images_b64,
+                            language_hint=resp_dict.get("analysis", {}).get("language") or analysis.language,
+                        )
 
                 if norm_mode == "compare":
                     engine_used = "compare_dual"
