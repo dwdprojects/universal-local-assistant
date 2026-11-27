@@ -587,6 +587,149 @@ def create_app(
                 },
             }
 
+        # 2a-bis. Cek apakah user menanyakan hasil belajar / riwayat belajar AI sendiri ("apa yang telah dipelajari hari ini?", "sudah belajar apa saja?")
+        is_learning_status_query = bool(
+            not saved_images
+            and re.search(
+                r"\b(apa\s+yang\s+(?:telah|sudah)\s+di\s*pelajari|"
+                r"(?:sudah|telah)\s+belajar\s+apa(?:\s+saja|\s+aja)?|"
+                r"(?:hasil|riwayat|laporan|progress|progres)\s+belajar|"
+                r"(?:materi|ilmu|pengetahuan)\s+(?:baru|apa\s+saja)|"
+                r"bahasa\s+(?:pemrograman\s+)?apa\s+saja\s+yang\s+(?:kamu\s+)?(?:kuasai|tahu|pelajari|dipelajari)|"
+                r"what\s+did\s+you\s+learn|learning\s+(?:history|report|status))\b",
+                msg_l,
+            )
+        )
+        if is_learning_status_query:
+            import json as _json
+
+            hist_path = BASE_DIR / "eval" / "learning_history.json"
+            ci_runs: list[dict[str, Any]] = []
+            if hist_path.exists():
+                try:
+                    raw_hist = _json.loads(hist_path.read_text(encoding="utf-8"))
+                    if isinstance(raw_hist, list):
+                        ci_runs = [r for r in raw_hist if isinstance(r, dict)]
+                except Exception:
+                    ci_runs = []
+
+            all_entries = kb.get_all_entries()
+            langs_map = kb.get_languages()
+            auto_entries = [e for e in all_entries if str(e.get("id", "")).startswith(("oss_", "official_"))]
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            today_runs = [r for r in ci_runs if str(r.get("run_at", "")).startswith(today_str)]
+            target_runs = today_runs or ci_runs[-2:]
+
+            lines_md = [
+                "**Laporan Pengetahuan & Hasil Belajar Mandiri Lokal:**",
+                f"- **Total Pengetahuan Terverifikasi di KB**: `{len(all_entries)}` entri (`{len(auto_entries)}` hasil belajar otomatis GitHub Actions) lintas **`{len(langs_map)}` bahasa** (`{', '.join(sorted(langs_map.keys()))}`)",
+                f"- **Total Siklus GitHub Actions Tercatat**: `{len(ci_runs)}` siklus (`{len(today_runs)}` siklus pada `{today_str}`)",
+            ]
+
+            if target_runs:
+                total_promoted_shown = sum(int(r.get("promoted_count", 0)) for r in target_runs)
+                lines_md.append(
+                    f"\n**Materi Baru yang Dipelajari ({'Hari Ini ' + today_str if today_runs else 'Siklus Terbaru'} — `{total_promoted_shown}` entri lulus verifikasi):**"
+                )
+                shown_items = 0
+                for run_item in reversed(target_runs):
+                    run_ts = str(run_item.get("run_at", ""))[:19].replace("T", " ")
+                    srcs = run_item.get("sources") or []
+                    pids = run_item.get("promoted_ids") or []
+                    lines_md.append(f"- **Siklus `{run_ts} UTC`** (+`{run_item.get('promoted_count', len(pids))}` entri):")
+                    for src_txt in srcs[:15]:
+                        lines_md.append(f"  - {src_txt}")
+                        shown_items += 1
+                    if not srcs and pids:
+                        for pid in pids[:15]:
+                            lines_md.append(f"  - `{pid}`")
+                            shown_items += 1
+                    if shown_items >= 25:
+                        break
+            else:
+                lines_md.append(
+                    "\nBelum ada riwayat siklus otomatis di `eval/learning_history.json`. "
+                    "Jalankan `git pull` atau klik **Universal Assistant: Pull Latest Knowledge from GitHub** untuk menarik hasil belajar terbaru."
+                )
+
+            local_rep = learning_scheduler.generate_learning_report(days=7)
+            local_ev_cnt = int((local_rep.get("summary") or {}).get("total_events", 0))
+            pending_cnt = len(learning_db.list_candidates(status="pending", limit=200))
+            lines_md.append(
+                f"\n- **Self-Learning Lokal (7 hari terakhir)**: `{local_ev_cnt}` aktivitas tercatat · `{pending_cnt}` kandidat menunggu konfirmasi."
+            )
+
+            learn_ans = "\n".join(lines_md)
+            updated_sess = brain.record_turn(
+                session_id=sid,
+                user_message=safe_message_for_memory,
+                assistant_answer=learn_ans,
+                language="general",
+                intent="learning_status",
+                topic="self_learning",
+                attached_files=[],
+                saved_images=[],
+                code_snippet="",
+            )
+            c_stats = brain.get_cache_stats(threshold_mb=cache_threshold_mb)
+            total_latency_ms = int((time.monotonic() - req_started) * 1000)
+            return {
+                "status": "ok",
+                "needs_clarification": False,
+                "abstained": False,
+                "can_learn": False,
+                "verified_status": "verified",
+                "confidence": 1.0,
+                "answer": learn_ans,
+                "code": "",
+                "code_language": "plaintext",
+                "proposed_change": None,
+                "image_analyses": [],
+                "web_references": [],
+                "flags": {
+                    "engine_mode": norm_mode,
+                    "engine_used": "classic_local",
+                    "brain_mode": brain_registry.mode,
+                    "online_docs_enabled": bool(online_docs_enabled),
+                    "online_docs_used": False,
+                    "error_analyzer_hit": False,
+                    "ollama_model": ollama_model,
+                    "classic_latency_ms": total_latency_ms,
+                    "latency_ms": total_latency_ms,
+                },
+                "brain_mode": brain_registry.mode,
+                "sources": [
+                    {
+                        "type": "learning_history",
+                        "label": f"Sumber: Local Knowledge Base & Learning History ({len(all_entries)} entri, {len(ci_runs)} siklus CI)",
+                        "sdk_version": None,
+                        "score": 1.0,
+                    }
+                ],
+                "deprecated_warnings": [],
+                "version_info": {"installed_sdk_version": None, "compatible": True},
+                "brain_context": {
+                    "session_id": sid,
+                    "turns_count": len(updated_sess.get("messages", [])),
+                    "last_language": updated_sess.get("last_language"),
+                    "current_dir": updated_sess.get("current_dir"),
+                    "recent_files": [f["fileName"] for f in updated_sess.get("recent_files", [])[:4]],
+                    "cache_mb": c_stats["cache_mb"],
+                    "exceeds_threshold": c_stats["exceeds_threshold"],
+                    "threshold_mb": c_stats["threshold_mb"],
+                },
+                "analysis": {
+                    "language": "general",
+                    "language_confidence": 1.0,
+                    "language_source": "learning_history",
+                    "intent": "learning_status",
+                    "intent_confidence": 1.0,
+                    "topic": "self_learning",
+                    "extracted_vars": {},
+                    "best_score": 1.0,
+                },
+            }
+
         # 2b. Navigasi & Inspeksi Folder/Proyek di Seluruh OS (Linux/Windows/macOS)
         def _handle_os_navigation_query() -> dict[str, Any] | None:
             if saved_images:
@@ -1143,9 +1286,9 @@ def create_app(
             skip_web_search = (
                 resp_intent_early in (
                     "image_analysis", "inspect_file", "local_file_not_found", "local_pc_index",
-                    "edit_selection", "casual_chat", "os_navigation", "system_info", "create_files",
-                    "create_structure", "browser_audit", "browser_recordings", "coding_agent",
-                    "local_math", "local_utility",
+                    "learning_status", "edit_selection", "casual_chat", "os_navigation",
+                    "system_info", "create_files", "create_structure", "browser_audit",
+                    "browser_recordings", "coding_agent", "local_math", "local_utility",
                 )
                 or (resp_intent_early == "explain_selection" and not wants_explicit_web)
                 or (has_local_file_or_image_focus and not wants_explicit_web)
@@ -1249,11 +1392,12 @@ def create_app(
                 "local_math", "local_utility", "casual_chat", "os_navigation", "system_info",
                 "create_files", "create_structure", "browser_recordings", "inspect_file",
                 "browser_audit", "local_pc_index", "local_file_not_found", "edit_selection",
+                "learning_status",
             }
             _HYBRID_INSTANT_LOCAL_INTENTS = {
                 "local_math", "local_utility", "casual_chat", "os_navigation", "system_info",
                 "create_files", "create_structure", "browser_recordings", "local_pc_index",
-                "local_file_not_found", "edit_selection",
+                "local_file_not_found", "edit_selection", "learning_status",
             }
             resp_intent = resp_dict.get("analysis", {}).get("intent") or ""
             auto_should_call_llm = (

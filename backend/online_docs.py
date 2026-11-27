@@ -279,6 +279,29 @@ class OnlineDocsFetcher:
             self._write_cache(ckey, parsed)
         return parsed
 
+    _WIKI_STOPWORDS = frozenset(
+        {
+            "apa", "yang", "telah", "sudah", "belum", "hari", "ini", "itu", "tadi", "kemarin",
+            "besok", "kamu", "saya", "aku", "anda", "kita", "mereka", "bisa", "dapat", "mau",
+            "di", "ke", "dari", "untuk", "dengan", "pada", "dalam", "dan", "atau", "adalah",
+            "ialah", "yaitu", "bagaimana", "kenapa", "mengapa", "kapan", "dimana", "siapa",
+            "tolong", "coba", "dong", "saja", "aja", "lagi", "baru", "sekarang", "tentang",
+            "soal", "maksudnya", "gimana", "the", "what", "how", "is", "are", "was", "were",
+            "today", "yesterday", "have", "has", "did", "you", "your", "this", "that",
+        }
+    )
+
+    def _is_wiki_hit_relevant(self, query: str, title: str, snippet: str) -> bool:
+        """Mencegah Wikipedia mengembalikan artikel melenceng (mis. 'Nama hari' untuk 'apa yang dipelajari hari ini')."""
+        q_tokens = [
+            t for t in re.findall(r"[a-zA-Z0-9_+#.-]{3,}", (query or "").lower())
+            if t not in self._WIKI_STOPWORDS
+        ]
+        if not q_tokens:
+            return False
+        haystack = f"{title} {snippet}".lower()
+        return any(tok in haystack for tok in q_tokens)
+
     def _search_wikipedia(self, query: str) -> list[dict[str, Any]]:
         """Mencari & mengambil ringkasan artikel terverifikasi dari Wikipedia ID & EN."""
         # Bersihkan kata tanya umum Bahasa Indonesia agar pencarian Wikipedia lebih presisi
@@ -290,6 +313,13 @@ class OnlineDocsFetcher:
         )
         cleaned = re.sub(r"[?!.,]+", " ", cleaned)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        # Jika tidak ada kata topik bermakna (hanya kata tanya/waktu umum), jangan cari Wikipedia!
+        content_tokens = [
+            t for t in re.findall(r"[a-zA-Z0-9_+#.-]{3,}", cleaned.lower())
+            if t not in self._WIKI_STOPWORDS
+        ]
+        if not content_tokens:
+            return []
         if len(cleaned) < 2:
             cleaned = query.strip()
 
@@ -318,7 +348,7 @@ class OnlineDocsFetcher:
                 or f"https://{lang_code}.wikipedia.org/wiki/{quote_plus(title.replace(' ', '_'))}"
             )
             snippet = extract[:340] if extract else self._clean_html_text(str(top.get("snippet", "")), 280)
-            if snippet:
+            if snippet and self._is_wiki_hit_relevant(query, title, snippet):
                 results.append(
                     {
                         "source": label,

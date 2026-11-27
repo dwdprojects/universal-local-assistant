@@ -2601,6 +2601,45 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         self.assertEqual(res_mac_q["analysis"]["intent"], "local_pc_index")
         self.assertFalse(res_mac_q["flags"]["online_docs_used"])
 
+    def test_36_learning_status_query_and_wikipedia_relevance_guard(self) -> None:
+        """Verifikasi 'apa yang telah di pelajari hari ini ?' dijawab 100% lokal (0 Wikipedia) + filter relevansi Wikipedia."""
+        from online_docs import OnlineDocsFetcher
+
+        for mode in ("classic", "hybrid_llm"):
+            res = self.client.post(
+                "/chat",
+                json={
+                    "message": "apa yang telah di pelajari hari ini ?",
+                    "engine_mode": mode,
+                    "online_docs_enabled": True,
+                    "context": {"fileName": "index.html", "languageId": "html"},
+                },
+            ).get_json()
+            self.assertEqual(res["status"], "ok")
+            self.assertEqual(res["analysis"]["intent"], "learning_status")
+            self.assertEqual(res["flags"]["engine_used"], "classic_local")
+            self.assertFalse(res["flags"]["online_docs_used"])
+            self.assertEqual(res["web_references"], [])
+            self.assertIn("Laporan Pengetahuan & Hasil Belajar Mandiri Lokal", res["answer"])
+            self.assertNotIn("Nama hari", res["answer"])
+
+        # Filter relevansi Wikipedia wajib menolak hasil melenceng seperti 'Nama hari'
+        fetcher = OnlineDocsFetcher(self.tmp / "wiki_cache")
+        self.assertFalse(
+            fetcher._is_wiki_hit_relevant(
+                "apa yang telah di pelajari hari ini ?",
+                "Nama hari",
+                "Nama hari dalam seminggu memiliki akar etimologis astronomi Yunani Kuno.",
+            )
+        )
+        self.assertTrue(
+            fetcher._is_wiki_hit_relevant(
+                "apa itu FastAPI di python",
+                "FastAPI",
+                "FastAPI adalah web framework modern berbasis Python.",
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
