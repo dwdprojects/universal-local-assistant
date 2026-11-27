@@ -32,7 +32,9 @@ _LINE_COUNT_RE = re.compile(
 )
 
 _INSPECT_INTENT_RE = re.compile(
-    r"\b(cek|periksa|baca|lihat|jelaskan|explain|ringkas(?:an)?|summary|isi\s+file|"
+    r"\b(cek|periksa|baca|lihat|jelaskan|jelasin|explain|ringkas(?:an)?|summary|isi\s+file|"
+    r"isinya\s+apa|apa\s+isi(?:nya)?|ini\s+(?:file|kode|codingan)\s+apa|(?:file|kode)\s+(?:ini\s+)?apa|"
+    r"tentang\s+apa|fungsi(?:nya)?\s+apa|buat\s+apa|untuk\s+apa|"
     r"struktur|ada\s+(?:fungsi|function|class|kelas|widget|tag|selector|method|variabel)\s+apa|"
     r"review|analisa|analisis|audit|baris\s+(?:ke\s*)?\d+|line\s+\d+)\b",
     re.IGNORECASE,

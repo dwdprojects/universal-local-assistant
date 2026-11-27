@@ -17,9 +17,11 @@ Endpoint utama:
 from __future__ import annotations
 
 import atexit
+import base64
 import os
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +87,33 @@ from version_tracker import VersionTracker
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+_IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"})
+_IMAGE_MIME_BY_EXT: dict[str, str] = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".bmp": "image/bmp",
+}
+_LOCAL_MENTION_RE = re.compile(
+    r"(?:^|(?<=\s))@([~a-zA-Z0-9_./\\-]+\.[a-zA-Z0-9]{1,8})(?=$|[\s,?!:;)\]\"'])"
+)
+_LOCAL_IMAGE_OR_FILE_QUESTION_RE = re.compile(
+    r"\b(ini\s+(?:gambar|foto|file|berkas)(?:\s+apa)?|"
+    r"(?:gambar|foto|file|berkas)\s+ini(?:\s+apa)?|"
+    r"(?:gambar|foto)\s+apa(?:\s+ini)?|"
+    r"isi\s+(?:gambar|foto|file)\s+ini|"
+    r"file\s+apa\s+ini)\b",
+    re.IGNORECASE,
+)
+_SKIP_MENTION_DIRS = frozenset(
+    {
+        ".git", "node_modules", ".venv", "venv", "__pycache__",
+        ".dart_tool", "build", "dist", "out", "target", ".gradle", ".idea", ".vscode",
+    }
+)
 
 
 def create_app(
@@ -675,6 +704,19 @@ def create_app(
                         "current_dir": str(resolved),
                     }
                 if resolved and resolved.is_file():
+                    if resolved.suffix.lower() in _IMAGE_EXTENSIONS:
+                        brain.set_current_dir(sid, str(resolved.parent))
+                        analyzed_os_img = image_analyzer.analyze(resolved)
+                        analyzed_os_img["local_path"] = str(resolved)
+                        return {
+                            "answer": image_analyzer.format_analysis_markdown(analyzed_os_img),
+                            "code": "",
+                            "code_language": "plaintext",
+                            "source_label": f"Sumber: Local Image Analyzer ({resolved})",
+                            "current_dir": str(resolved.parent),
+                            "intent": "image_analysis",
+                            "image_analyses": [analyzed_os_img],
+                        }
                     file_res = os_nav.read_file_safe(resolved)
                     if file_res.get("ok"):
                         brain.set_current_dir(sid, str(resolved.parent))
@@ -777,7 +819,7 @@ def create_app(
                 "code": os_nav_hit["code"],
                 "code_language": os_nav_hit["code_language"],
                 "proposed_change": None,
-                "image_analyses": [],
+                "image_analyses": os_nav_hit.get("image_analyses", []),
                 "web_references": [],
                 "flags": {
                     "engine_mode": norm_mode,
@@ -814,9 +856,151 @@ def create_app(
             }
 
         # 3. Prioritaskan konteks file terlampir (@mention / Drag-Drop), atau fallback ke memori Brain!
-        attached_files = list(context.get("attachedFiles") or [])
+        raw_attached_files = list(context.get("attachedFiles") or [])
+        attached_files: list[dict[str, Any]] = []
+        ws_root_str = str(context.get("workspacePath") or context.get("workspace_path") or "").strip()
+        active_fp_ctx = str(context.get("filePath") or "").strip()
+        active_parent_dir = str(Path(active_fp_ctx).parent) if active_fp_ctx else ""
+        cur_dir_ctx = str(session_mem.get("current_dir") or ws_root_str or active_parent_dir or "").strip()
+
+        def _attach_local_image_path(img_path: Path) -> None:
+            resolved_str = str(img_path.resolve())
+            if any(str(a.get("local_path") or a.get("file_path") or "") == resolved_str for a in image_analyses):
+                return
+            try:
+                if img_path.stat().st_size <= 8 * 1024 * 1024:
+                    mime = _IMAGE_MIME_BY_EXT.get(img_path.suffix.lower(), "image/jpeg")
+                    raw_b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
+                    raw_images_b64.append(f"data:{mime};base64,{raw_b64}")
+            except OSError:
+                pass
+            analyzed_local = image_analyzer.analyze(img_path)
+            analyzed_local["local_path"] = resolved_str
+            analyzed_local["file_path"] = resolved_str
+            image_analyses.append(analyzed_local)
+            if analyzed_local.get("ocr_text"):
+                ocr_chunks.append(analyzed_local["ocr_text"])
+
+        def _resolve_local_mention_path(raw_tok: str) -> Path | None:
+            cand = raw_tok.strip().strip("\"'`")
+            if not cand:
+                return None
+            # 1. Path langsung / relatif via OSNavigator
+            hit = os_nav.resolve_path(
+                cand,
+                current_dir=cur_dir_ctx or None,
+                workspace_path=ws_root_str or None,
+            )
+            if hit and hit.exists() and hit.is_file():
+                return hit
+            # 2. Langsung di folder file aktif atau root workspace
+            search_bases: list[Path] = []
+            for base_s in (active_parent_dir, ws_root_str, cur_dir_ctx):
+                if base_s:
+                    bp = Path(base_s)
+                    if bp.exists() and bp.is_dir() and bp not in search_bases:
+                        search_bases.append(bp)
+            for bp in search_bases:
+                direct = (bp / cand).expanduser()
+                if direct.exists() and direct.is_file():
+                    return direct.resolve()
+            # 3. Pencarian dangkal (kedalaman <= 4) di workspace / folder aktif (case-insensitive)
+            cand_norm = cand.replace("\\", "/").lower()
+            cand_base = Path(cand).name.lower()
+            for bp in search_bases[:2]:
+                scanned = 0
+                base_depth = len(bp.parts)
+                for root_s, dirs, files in os.walk(bp):
+                    cur_p = Path(root_s)
+                    if len(cur_p.parts) - base_depth >= 4:
+                        dirs[:] = []
+                    else:
+                        dirs[:] = sorted(d for d in dirs if d not in _SKIP_MENTION_DIRS and not d.startswith("."))
+                    for fn in files:
+                        scanned += 1
+                        if scanned > 1500:
+                            break
+                        fp = cur_p / fn
+                        rel_low = fp.relative_to(bp).as_posix().lower()
+                        if fn.lower() == cand_base or rel_low == cand_norm or rel_low.endswith("/" + cand_norm):
+                            return fp.resolve()
+                    if scanned > 1500:
+                        break
+            return None
+
+        # Pisahkan gambar dari attachedFiles yang dikirim extension agar dianalisis sebagai gambar, bukan teks UTF-8 rusak
+        for af in raw_attached_files:
+            if not isinstance(af, dict):
+                continue
+            af_path_str = str(af.get("filePath") or "").strip()
+            af_name = str(af.get("fileName") or af_path_str)
+            af_ext = Path(af_name).suffix.lower()
+            if af_ext in _IMAGE_EXTENSIONS and af_path_str:
+                p_img = Path(af_path_str)
+                if p_img.exists() and p_img.is_file():
+                    _attach_local_image_path(p_img)
+                    continue
+            attached_files.append(af)
+
+        # Resolve @namafile.ext secara lokal dari pesan user (mis. "@10.jpeg ini gambar apa ?", "@try.json ini file apa ?")
+        mentioned_local_tokens = _LOCAL_MENTION_RE.findall(message or "")
+        unresolved_local_mentions: list[str] = []
+        known_attached_names = {
+            str(f.get("fileName") or "").lower() for f in attached_files if isinstance(f, dict)
+        } | {
+            str(a.get("file_name") or "").lower() for a in image_analyses if isinstance(a, dict)
+        }
+        for tok in mentioned_local_tokens[:4]:
+            tok_base = Path(tok).name.lower()
+            if tok_base in known_attached_names:
+                continue
+            resolved_mention = _resolve_local_mention_path(tok)
+            if resolved_mention and resolved_mention.is_file():
+                if resolved_mention.suffix.lower() in _IMAGE_EXTENSIONS:
+                    _attach_local_image_path(resolved_mention)
+                    known_attached_names.add(resolved_mention.name.lower())
+                else:
+                    safe_m = os_nav.read_file_safe(resolved_mention)
+                    rel_m = resolved_mention.name
+                    if ws_root_str:
+                        try:
+                            rel_m = resolved_mention.relative_to(Path(ws_root_str).resolve()).as_posix()
+                        except Exception:
+                            rel_m = str(resolved_mention)
+                    if safe_m.get("ok"):
+                        attached_files.append(
+                            {
+                                "fileName": resolved_mention.name,
+                                "relativePath": rel_m,
+                                "filePath": str(resolved_mention),
+                                "languageId": nlp.language_detector.detect_from_context({"filePath": str(resolved_mention)}) or "",
+                                "content": safe_m["content"],
+                            }
+                        )
+                    else:
+                        st = resolved_mention.stat()
+                        attached_files.append(
+                            {
+                                "fileName": resolved_mention.name,
+                                "relativePath": rel_m,
+                                "filePath": str(resolved_mention),
+                                "languageId": "",
+                                "binary_metadata": {
+                                    "size_bytes": st.st_size,
+                                    "size_kb": round(st.st_size / 1024, 1),
+                                    "extension": resolved_mention.suffix.lower() or "(tanpa ekstensi)",
+                                    "modified_at": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                                    "note": safe_m.get("error", "File biner lokal."),
+                                },
+                            }
+                        )
+                    known_attached_names.add(resolved_mention.name.lower())
+            else:
+                unresolved_local_mentions.append(tok)
+
         if (
             not attached_files
+            and not image_analyses
             and session_mem["recent_files"]
             and re.search(r"\b(file tadi|yang tadi|ubah lagi|lanjut|perbaiki lagi|warnanya|dark mode|light mode)\b", msg_l)
         ):
@@ -876,14 +1060,22 @@ def create_app(
             web_refs: list[dict[str, Any]] = []
             resp_intent_early = resp_dict.get("analysis", {}).get("intent") or ""
             wants_explicit_web = bool(re.search(r"\b(cari di web|browsing|dokumentasi online|web search|google)\b", msg_l))
+            has_local_file_or_image_focus = bool(
+                image_analyses
+                or saved_images
+                or attached_files
+                or mentioned_local_tokens
+                or _LOCAL_IMAGE_OR_FILE_QUESTION_RE.search(message or "")
+            )
             skip_web_search = (
                 resp_intent_early in (
-                    "image_analysis", "inspect_file", "edit_selection", "casual_chat", "os_navigation",
-                    "system_info", "create_files", "create_structure",
-                    "browser_audit", "browser_recordings", "coding_agent",
+                    "image_analysis", "inspect_file", "local_file_not_found", "edit_selection",
+                    "casual_chat", "os_navigation", "system_info", "create_files",
+                    "create_structure", "browser_audit", "browser_recordings", "coding_agent",
                     "local_math", "local_utility",
                 )
                 or (resp_intent_early == "explain_selection" and not wants_explicit_web)
+                or (has_local_file_or_image_focus and not wants_explicit_web)
                 or is_casual_conversation(message)
                 or bool(os_nav.extract_explicit_os_path(message))
             )
@@ -957,10 +1149,15 @@ def create_app(
                 else:
                     resp_dict["answer"] = f"{img_md}\n\n---\n\n{resp_dict['answer']}".strip()
                 resp_dict["image_analyses"] = image_analyses
+                img_src_label = (
+                    f"Sumber: Local Image Analyzer ({len(image_analyses)} gambar tersimpan di brain/{sid}/media)"
+                    if saved_images
+                    else f"Sumber: Local Image Analyzer ({len(image_analyses)} gambar lokal)"
+                )
                 resp_dict.setdefault("sources", []).append(
                     {
                         "type": "local_image",
-                        "label": f"Sumber: Local Image Analyzer ({len(image_analyses)} gambar tersimpan di brain/{sid}/media)",
+                        "label": img_src_label,
                         "sdk_version": None,
                         "score": 1.0,
                     }
@@ -1821,6 +2018,117 @@ def create_app(
                 error_hit=error_diagnosis,
             )
 
+        # 3a. Jika user me-mention @file lokal (mis. @10.jpeg) tapi tidak ditemukan di disk -> jawab jujur lokal, JANGAN cari ke internet!
+        if unresolved_local_mentions and not image_analyses and not attached_files:
+            checked_dirs = [d for d in (active_parent_dir, ws_root_str, cur_dir_ctx) if d]
+            checked_unique = list(dict.fromkeys(checked_dirs))
+            checked_md = ", ".join(f"`{d}`" for d in checked_unique) if checked_unique else "`(workspace belum terbuka)`"
+            sample_nearby: list[str] = []
+            for d_str in checked_unique[:2]:
+                dp = Path(d_str)
+                if dp.exists() and dp.is_dir():
+                    try:
+                        for child in sorted(dp.iterdir(), key=lambda c: c.name.lower()):
+                            if not child.name.startswith(".") and child.is_file():
+                                sample_nearby.append(child.name)
+                            if len(sample_nearby) >= 10:
+                                break
+                    except OSError:
+                        pass
+                if sample_nearby:
+                    break
+            missing_list = ", ".join(f"`@{m}`" for m in unresolved_local_mentions)
+            nearby_line = (
+                "\n- **File lokal yang ada di folder aktif**: " + ", ".join(f"`{n}`" for n in sample_nearby)
+                if sample_nearby
+                else ""
+            )
+            missing_ans = (
+                f"File lokal {missing_list} **tidak ditemukan** di folder lokal yang diperiksa ({checked_md}).{nearby_line}\n\n"
+                "**Cara melampirkan file/gambar lokal agar langsung dibaca:**\n"
+                "- Ketik `@` lalu pilih file dari daftar popup (atau ketik path lengkap, mis. `@~/Pictures/10.jpeg`).\n"
+                "- Atau klik tombol **`+` → `Files`** / **drag & drop** file gambar langsung ke kotak chat."
+            )
+            return _finalize_and_record(
+                {
+                    "status": "ok",
+                    "needs_clarification": False,
+                    "abstained": False,
+                    "can_learn": False,
+                    "verified_status": "verified",
+                    "confidence": 1.0,
+                    "answer": missing_ans,
+                    "code": "",
+                    "code_language": "plaintext",
+                    "proposed_change": None,
+                    "sources": [
+                        {
+                            "type": "local_filesystem",
+                            "label": "Sumber: Local File Resolver (file tidak ditemukan di disk lokal)",
+                            "sdk_version": None,
+                            "score": 1.0,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": "general",
+                        "language_confidence": 1.0,
+                        "language_source": "local_mention",
+                        "intent": "local_file_not_found",
+                        "intent_confidence": 1.0,
+                        "topic": "file_inspection",
+                        "extracted_vars": analysis.extracted_vars,
+                        "best_score": 1.0,
+                    },
+                }
+            )
+
+        # 3a-bis. Jika file lokal terlampir berupa file biner non-gambar (mis. .pdf, .zip, .mp3) -> tampilkan metadata lokal
+        if primary_attached and isinstance(primary_attached.get("binary_metadata"), dict):
+            bm = primary_attached["binary_metadata"]
+            bin_ans = (
+                f"**Informasi File Lokal (`{primary_attached.get('fileName')}`):**\n"
+                f"- **Lokasi**: `{primary_attached.get('filePath')}`\n"
+                f"- **Ekstensi**: `{bm.get('extension')}` | **Ukuran**: `{bm.get('size_kb')} KB` (`{bm.get('size_bytes')}` byte)\n"
+                f"- **Terakhir Diubah**: `{bm.get('modified_at')}`\n"
+                f"- **Catatan**: {bm.get('note')}"
+            )
+            return _finalize_and_record(
+                {
+                    "status": "ok",
+                    "needs_clarification": False,
+                    "abstained": False,
+                    "can_learn": False,
+                    "verified_status": "verified",
+                    "confidence": 1.0,
+                    "answer": bin_ans,
+                    "code": "",
+                    "code_language": "plaintext",
+                    "proposed_change": None,
+                    "sources": [
+                        {
+                            "type": "file_inspector",
+                            "label": f"Sumber: Local File Inspector ({primary_attached.get('relativePath') or primary_attached.get('fileName')})",
+                            "sdk_version": None,
+                            "score": 1.0,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": "plaintext",
+                        "language_confidence": 1.0,
+                        "language_source": "attached_file",
+                        "intent": "inspect_file",
+                        "intent_confidence": 1.0,
+                        "topic": "file_inspection",
+                        "extracted_vars": analysis.extracted_vars,
+                        "best_score": 1.0,
+                    },
+                }
+            )
+
         # 3b. Jika user bertanya tentang "file ini" atau memberi perintah edit langsung pada file aktif VS Code, muat kontennya aman
         if (
             not primary_attached
@@ -1994,11 +2302,12 @@ def create_app(
                     }
                 )
 
-        # Jika user mengirim gambar dan meminta membaca/menjelaskan isi gambar (bukan error mobile yang sudah ditangani di atas)
+        # Jika user mengirim atau me-mention gambar lokal dan menanyakan isi gambarnya (bukan error mobile yang sudah ditangani di atas)
         if image_analyses and (
             not message.strip()
             or re.search(
-                r"\b(analisis|analisa|baca|jelasin|jelaskan|lihat|cek|ss|screenshot|gambar|warna|tema|ui|isi\s+gambar|ada\s+apa|explain)\b",
+                r"\b(analisis|analisa|baca|jelasin|jelaskan|lihat|cek|ss|screenshot|gambar|foto|image|pic|"
+                r"warna|tema|ui|isi\s+gambar|ada\s+apa|apa\s+ini|ini\s+apa|deskripsikan|describe|explain|what)\b",
                 msg_l,
             )
         ):
@@ -2006,7 +2315,10 @@ def create_app(
                 {
                     "status": "ok",
                     "needs_clarification": True,
+                    "abstained": False,
                     "can_learn": False,
+                    "verified_status": "verified",
+                    "confidence": 0.95,
                     "answer": "",
                     "code": "",
                     "code_language": analysis.language if analysis.language != "unknown" else "plaintext",
@@ -2015,13 +2327,57 @@ def create_app(
                     "deprecated_warnings": [],
                     "version_info": {"installed_sdk_version": None, "compatible": True},
                     "analysis": {
-                        "language": analysis.language,
-                        "language_confidence": analysis.language_confidence,
-                        "language_source": analysis.language_source,
+                        "language": "general",
+                        "language_confidence": 0.95,
+                        "language_source": "local_image",
                         "intent": "image_analysis",
-                        "intent_confidence": 0.95,
-                        "topic": "ui",
+                        "intent_confidence": 0.98,
+                        "topic": "image_inspection",
                         "best_score": 0.95,
+                    },
+                }
+            )
+
+        # Jika user bertanya tentang gambar/foto lokal tapi belum ada gambar terlampir -> jawab lokal, JANGAN cari Google Images!
+        if not image_analyses and re.search(
+            r"\b(ini\s+(?:gambar|foto)\s+apa|(?:gambar|foto)\s+(?:ini\s+)?apa|isi\s+(?:gambar|foto)\s+ini)\b",
+            msg_l,
+        ):
+            return _finalize_and_record(
+                {
+                    "status": "ok",
+                    "needs_clarification": False,
+                    "abstained": False,
+                    "can_learn": False,
+                    "verified_status": "verified",
+                    "confidence": 1.0,
+                    "answer": (
+                        "Belum ada file gambar lokal yang terlampir pada pesan ini.\n\n"
+                        "**Cara menganalisis gambar lokal:**\n"
+                        "- Ketik `@` lalu pilih file gambar (mis. `@10.jpeg`), atau\n"
+                        "- Klik **`+` → `Files`** / **drag & drop** / **paste (Ctrl+V)** gambar langsung ke kotak chat."
+                    ),
+                    "code": "",
+                    "code_language": "plaintext",
+                    "proposed_change": None,
+                    "sources": [
+                        {
+                            "type": "local_image",
+                            "label": "Sumber: Local Image Analyzer (menunggu lampiran gambar lokal)",
+                            "sdk_version": None,
+                            "score": 1.0,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": "general",
+                        "language_confidence": 1.0,
+                        "language_source": "local_image",
+                        "intent": "image_analysis",
+                        "intent_confidence": 1.0,
+                        "topic": "image_inspection",
+                        "best_score": 1.0,
                     },
                 }
             )

@@ -68,7 +68,7 @@ jobs:
           python -m unittest backend/tests/test_backend.py \
             -k test_01 -k test_02 -k test_03 -k test_05 -k test_06 \
             -k test_25 -k test_26 -k test_27 -k test_28 -k test_29 \
-            -k test_30 -k test_31 -k test_32 -k test_33 -v
+            -k test_30 -k test_31 -k test_32 -k test_33 -k test_34 -v
 
       - name: Check for verified knowledge updates
         id: changes

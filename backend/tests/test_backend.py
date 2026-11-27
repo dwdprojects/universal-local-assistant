@@ -2311,6 +2311,116 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         for lang_id in ("swift", "php", "ruby"):
             self.assertIn(lang_id, updated_kb["languages"])
 
+    def test_34_local_image_and_file_mention_never_leaks_to_web_search(self) -> None:
+        """Verifikasi @10.jpeg / @file lokal selalu dibaca secara lokal dan TIDAK PERNAH bocor ke Web Search."""
+        from PIL import Image
+
+        ws = self.tmp / "local_media_ws"
+        assets = ws / "assets"
+        assets.mkdir(parents=True)
+        img_path = assets / "10.jpeg"
+        Image.new("RGB", (320, 200), color=(30, 80, 180)).save(img_path, format="JPEG")
+
+        notes_path = ws / "notes.json"
+        notes_path.write_text('{"app": "demo", "items": [1, 2, 3]}\n', encoding="utf-8")
+
+        # 1. @10.jpeg di subfolder + Web Search AKTIF -> WAJIB baca gambar lokal, 0 Web Search!
+        res_img = self.client.post(
+            "/chat",
+            json={
+                "message": "@10.jpeg ini gambar apa ?",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {
+                    "workspacePath": str(ws),
+                    "fileName": "index.html",
+                    "filePath": str(ws / "index.html"),
+                    "languageId": "html",
+                },
+            },
+        ).get_json()
+        self.assertEqual(res_img["status"], "ok")
+        self.assertEqual(res_img["analysis"]["intent"], "image_analysis")
+        self.assertFalse(res_img["flags"]["online_docs_used"])
+        self.assertEqual(res_img["web_references"], [])
+        self.assertEqual(len(res_img["image_analyses"]), 1)
+        self.assertEqual(res_img["image_analyses"][0]["width"], 320)
+        self.assertEqual(res_img["image_analyses"][0]["height"], 200)
+        self.assertIn("320", res_img["answer"])
+        self.assertIn("10.jpeg", res_img["answer"])
+        self.assertNotIn("Wikipedia", res_img["answer"])
+        self.assertNotIn("Google Images", res_img["answer"])
+
+        # 2. @missing_foto.jpeg tidak ada di disk + Web Search AKTIF -> jawab jujur lokal, 0 Web Search!
+        res_missing = self.client.post(
+            "/chat",
+            json={
+                "message": "@missing_foto.jpeg ini gambar apa ?",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {"workspacePath": str(ws)},
+            },
+        ).get_json()
+        self.assertEqual(res_missing["status"], "ok")
+        self.assertEqual(res_missing["analysis"]["intent"], "local_file_not_found")
+        self.assertFalse(res_missing["flags"]["online_docs_used"])
+        self.assertEqual(res_missing["web_references"], [])
+        self.assertIn("tidak ditemukan", res_missing["answer"].lower())
+
+        # 3. "ini gambar apa ?" tanpa lampiran + Web Search AKTIF -> arahkan lokal, 0 Google Images!
+        res_no_img = self.client.post(
+            "/chat",
+            json={
+                "message": "ini gambar apa ?",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {"workspacePath": str(ws)},
+            },
+        ).get_json()
+        self.assertEqual(res_no_img["analysis"]["intent"], "image_analysis")
+        self.assertFalse(res_no_img["flags"]["online_docs_used"])
+        self.assertEqual(res_no_img["web_references"], [])
+
+        # 4. @notes.json ini file apa ? + Web Search AKTIF -> inspeksi lokal deterministik, 0 Web Search!
+        res_file = self.client.post(
+            "/chat",
+            json={
+                "message": "@notes.json ini file apa ?",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {"workspacePath": str(ws)},
+            },
+        ).get_json()
+        self.assertEqual(res_file["status"], "ok")
+        self.assertEqual(res_file["analysis"]["intent"], "inspect_file")
+        self.assertFalse(res_file["flags"]["online_docs_used"])
+        self.assertEqual(res_file["web_references"], [])
+        self.assertIn("notes.json", res_file["answer"])
+
+        # 5. Gambar yang terlanjur dikirim via attachedFiles -> otomatis dialihkan ke LocalImageAnalyzer!
+        res_af_img = self.client.post(
+            "/chat",
+            json={
+                "message": "tolong lihat gambar ini",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "context": {
+                    "workspacePath": str(ws),
+                    "attachedFiles": [
+                        {
+                            "fileName": "10.jpeg",
+                            "relativePath": "assets/10.jpeg",
+                            "filePath": str(img_path),
+                            "content": "",
+                        }
+                    ],
+                },
+            },
+        ).get_json()
+        self.assertEqual(res_af_img["analysis"]["intent"], "image_analysis")
+        self.assertFalse(res_af_img["flags"]["online_docs_used"])
+        self.assertEqual(len(res_af_img["image_analyses"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

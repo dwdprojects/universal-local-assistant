@@ -22,8 +22,9 @@ from typing import Any
 import numpy as np
 
 try:
-    from PIL import Image, ImageOps
+    from PIL import ExifTags, Image, ImageOps
 except ImportError:  # pragma: no cover
+    ExifTags = None  # type: ignore[assignment]
     Image = None  # type: ignore[assignment]
     ImageOps = None  # type: ignore[assignment]
 
@@ -105,6 +106,64 @@ class LocalImageAnalyzer:
             max(0, min(255, int(rgb[1]))),
             max(0, min(255, int(rgb[2]))),
         )
+
+    @staticmethod
+    def _rgb_to_color_name_id(rgb: tuple[int, int, int]) -> str:
+        """Mengonversi nilai RGB ke nama warna Bahasa Indonesia yang mudah dipahami."""
+        r, g, b = int(rgb[0]), int(rgb[1]), int(rgb[2])
+        mx, mn = max(r, g, b), min(r, g, b)
+        diff = mx - mn
+        lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        if lum < 35:
+            return "hitam/sangat gelap"
+        if lum > 225 and diff < 25:
+            return "putih/sangat terang"
+        if diff < 22:
+            return "abu gelap" if lum < 115 else "abu terang"
+        if r >= g and r >= b:
+            if g > 160 and b < 95:
+                return "kuning"
+            if g > 95 and b < 80:
+                return "oranye/cokelat" if lum < 140 else "oranye"
+            if b > 120:
+                return "merah muda/magenta"
+            return "merah tua" if lum < 100 else "merah"
+        if g >= r and g >= b:
+            if b > 140 and r < 90:
+                return "toska/cyan"
+            return "hijau tua" if lum < 100 else "hijau"
+        if r > 120 and g < 100:
+            return "ungu"
+        return "biru tua" if lum < 105 else "biru"
+
+    @staticmethod
+    def _extract_exif_summary(img: Any) -> dict[str, str]:
+        """Membaca metadata EXIF dasar secara aman (kamera, tanggal foto, software) 100% offline."""
+        if ExifTags is None:
+            return {}
+        wanted = {
+            "Make": "kamera_merek",
+            "Model": "kamera_model",
+            "DateTimeOriginal": "waktu_ambil",
+            "DateTime": "waktu_file",
+            "Software": "aplikasi",
+        }
+        out: dict[str, str] = {}
+        try:
+            exif_data = img.getexif()
+            if not exif_data:
+                return {}
+            for tag_id, val in exif_data.items():
+                tag_name = ExifTags.TAGS.get(tag_id, "")
+                key = wanted.get(str(tag_name))
+                if not key:
+                    continue
+                clean = str(val).strip().replace("\x00", "")
+                if clean and key not in out:
+                    out[key] = clean[:80]
+        except Exception:
+            return {}
+        return out
 
     @staticmethod
     def _group_ocr_boxes_to_lines(raw_result: list[Any]) -> list[str]:
@@ -272,6 +331,7 @@ class LocalImageAnalyzer:
             with Image.open(path) as img:
                 fmt = img.format or path.suffix.lstrip(".").upper()
                 width, height = img.size
+                exif_info = self._extract_exif_summary(img)
                 rgb_img = img.convert("RGB")
 
                 # Perkecil ke maks 240px untuk analisis warna & kecerahan super cepat (<15ms)
@@ -296,14 +356,17 @@ class LocalImageAnalyzer:
                     paletted.getcolors() or [], key=lambda pair: pair[0], reverse=True
                 )
                 dominant_colors: list[str] = []
+                dominant_color_labels: list[str] = []
                 for _count, color_idx in color_counts[:5]:
                     base = color_idx * 3
                     if base + 2 < len(palette_raw):
-                        hex_code = self._rgb_to_hex(
-                            (palette_raw[base], palette_raw[base + 1], palette_raw[base + 2])
-                        )
+                        rgb_tup = (palette_raw[base], palette_raw[base + 1], palette_raw[base + 2])
+                        hex_code = self._rgb_to_hex(rgb_tup)
                         if hex_code not in dominant_colors:
                             dominant_colors.append(hex_code)
+                            dominant_color_labels.append(
+                                f"`{hex_code}` ({self._rgb_to_color_name_id(rgb_tup)})"
+                            )
 
                 # Jalankan OCR lintas OS (RapidOCR bawaan Python -> fallback Tesseract)
                 ocr_engine = self.get_ocr_engine_name()
@@ -342,6 +405,7 @@ class LocalImageAnalyzer:
         return {
             "ok": True,
             "file_name": path.name,
+            "local_path": str(path),
             "format": fmt,
             "width": width,
             "height": height,
@@ -352,6 +416,8 @@ class LocalImageAnalyzer:
             "mean_luminance": round(mean_lum, 1),
             "contrast_spread": round(std_lum, 1),
             "dominant_colors": dominant_colors,
+            "dominant_color_labels": dominant_color_labels,
+            "exif": exif_info,
             "red_alert_percent": red_ratio,
             "yellow_warning_percent": yellow_ratio,
             "visual_hints": hints,
@@ -389,13 +455,23 @@ class LocalImageAnalyzer:
 
         interp = result.get("interpretation") or {}
         ocr_lines: list[str] = result.get("ocr_lines") or []
-        colors_str = ", ".join(f"`{c}`" for c in result.get("dominant_colors", [])) or "-"
+        color_labels = result.get("dominant_color_labels") or [
+            f"`{c}`" for c in result.get("dominant_colors", [])
+        ]
+        colors_str = ", ".join(color_labels) or "-"
+        exif = result.get("exif") or {}
 
         lines = [
-            f"**Hasil Pembacaan Gambar (`{result['file_name']}`):**",
-            f"- **Jenis Tampilan**: **{interp.get('category', 'Gambar')}** ({result['theme']}, `{result['width']} × {result['height']} px`, {result['orientation']})",
+            f"**Hasil Pembacaan Gambar Lokal (`{result['file_name']}`):**",
+            f"- **Format & Ukuran**: `{result.get('format', '-')}` · `{result['width']} × {result['height']} px` (`{result.get('file_size_kb', 0)} KB`) · {result['orientation']}",
+            f"- **Jenis Tampilan**: **{interp.get('category', 'Gambar')}** ({result['theme']}, rasio `{result.get('aspect_ratio', '-')}`)",
             f"- **Ringkasan Isi**: {interp.get('summary', '')}",
         ]
+        if result.get("local_path"):
+            lines.append(f"- **Lokasi File Lokal**: `{result['local_path']}`")
+        if exif:
+            exif_parts = [f"{k.replace('_', ' ')}: `{v}`" for k, v in exif.items()]
+            lines.append("- **Metadata EXIF**: " + " · ".join(exif_parts))
 
         if interp.get("detected_files"):
             lines.append(
@@ -424,6 +500,11 @@ class LocalImageAnalyzer:
             lines.append(
                 f"- **OCR Belum Aktif ({os_name})**: Install modul OCR lintas OS di virtual environment backend "
                 "dengan `.venv/bin/pip install rapidocr-onnxruntime` (berjalan 100% offline di Linux, Windows, dan macOS tanpa perlu install `apt`/`brew`)."
+            )
+        else:
+            lines.append(
+                "- **Catatan Pengenalan Objek (Jujur)**: Mode **`Classic Local (from_scratch)`** memeriksa metadata, EXIF, palet warna, dan membaca teks lewat OCR secara 100% lokal (tidak mencari ke internet), tetapi **belum memiliki model vision** untuk mengenali objek foto (mis. benda/orang/pemandangan). "
+                "Untuk mendeskripsikan isi visual foto secara langsung, aktifkan mode **`Ollama`** dengan model vision lokal (mis. `llama3.2-vision`, `qwen2.5vl`, atau `llava`)."
             )
 
         lines.append(f"- **Palet Warna Dominan**: {colors_str}")
