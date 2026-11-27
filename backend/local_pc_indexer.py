@@ -367,7 +367,15 @@ class LocalPCIndexer:
                 ]
                 if stale_paths:
                     conn.executemany("DELETE FROM pc_files WHERE path = ?", [(p,) for p in stale_paths])
-                    conn.executemany("DELETE FROM pc_files_fts WHERE path = ?", [(p,) for p in stale_paths])
+                    if len(stale_paths) > 50:
+                        # Bulk rebuild FTS5 jauh lebih cepat daripada DELETE satu per satu pada kolom UNINDEXED
+                        conn.execute("DELETE FROM pc_files_fts")
+                        conn.execute(
+                            "INSERT INTO pc_files_fts (path, name, parent_dir, category, text_excerpt, vision_caption, ocr_text) "
+                            "SELECT path, name, parent_dir, category, text_excerpt, vision_caption, ocr_text FROM pc_files"
+                        )
+                    else:
+                        conn.executemany("DELETE FROM pc_files_fts WHERE path = ?", [(p,) for p in stale_paths])
 
                 # Simpan proyek pemrograman yang terdeteksi (sinkronkan agar sub-proyek vendor lama terhapus)
                 conn.execute("DELETE FROM pc_projects")
