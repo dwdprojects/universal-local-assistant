@@ -19,6 +19,9 @@ backend/data/index.db-wal
 backend/data/learning.db
 backend/data/learning.db-shm
 backend/data/learning.db-wal
+backend/data/local_pc_index.db
+backend/data/local_pc_index.db-shm
+backend/data/local_pc_index.db-wal
 backend/data/calibration.json
 backend/data/brain_mode.json
 backend/data/execution.log

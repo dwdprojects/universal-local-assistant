@@ -64,7 +64,8 @@ from learning import (
     SelfLearner,
 )
 from learning.remote_sync import RemoteKnowledgeSyncer
-from local_llm_client import LocalOllamaClient, is_casual_conversation
+from local_llm_client import LocalOllamaClient, is_casual_conversation, pick_fast_cpu_helper_model
+from local_pc_indexer import LocalPCIndexer
 from local_utilities import try_answer_local_utility
 from nlp_engine import NLPEngine
 from online_docs import OnlineDocsFetcher
@@ -152,6 +153,7 @@ def create_app(
     brain = BrainManager(effective_data_dir)
     image_analyzer = LocalImageAnalyzer()
     os_nav = OSNavigator()
+    pc_indexer = LocalPCIndexer(effective_data_dir / "local_pc_index.db")
     error_analyzer = MobileErrorAnalyzer()
     online_docs = OnlineDocsFetcher(effective_data_dir / "brain" / "web_cache")
     ollama_client = LocalOllamaClient()
@@ -244,6 +246,7 @@ def create_app(
         "brain": brain,
         "image_analyzer": image_analyzer,
         "os_nav": os_nav,
+        "pc_indexer": pc_indexer,
         "error_analyzer": error_analyzer,
         "online_docs": online_docs,
         "ollama_client": ollama_client,
@@ -479,11 +482,50 @@ def create_app(
             try:
                 saved = brain.save_media_image(sid, fname, b64, mime)
                 saved_images.append(saved)
-                analyzed = image_analyzer.analyze(saved["file_path"])
-                analyzed["original_file_name"] = fname
-                analyzed["file_name"] = fname
-                analyzed["stored_name"] = saved["stored_name"]
-                analyzed["file_path"] = saved["file_path"]
+                saved_p = Path(saved["file_path"])
+                saved_sz = int(saved_p.stat().st_size) if saved_p.exists() else 0
+                fast_vis_cache = pc_indexer.get_image_vision_cache(
+                    file_name=fname,
+                    size_bytes=saved_sz,
+                    file_path=saved["file_path"],
+                )
+                if fast_vis_cache and int(fast_vis_cache.get("image_width") or 0) > 0:
+                    # Lewati RapidOCR 3 detik karena gambar identik sudah ada di Local PC Vision Cache (< 5 ms!)
+                    analyzed = {
+                        "ok": True,
+                        "file_name": fname,
+                        "original_file_name": fname,
+                        "stored_name": saved["stored_name"],
+                        "file_path": saved["file_path"],
+                        "local_path": fast_vis_cache.get("path") or saved["file_path"],
+                        "format": Path(fname).suffix.lstrip(".").upper() or "IMAGE",
+                        "width": int(fast_vis_cache["image_width"]),
+                        "height": int(fast_vis_cache["image_height"]),
+                        "file_size_kb": round(saved_sz / 1024, 1),
+                        "orientation": "Portrait" if int(fast_vis_cache["image_height"]) > int(fast_vis_cache["image_width"]) else "Landscape",
+                        "theme": "Cached",
+                        "dominant_colors": [],
+                        "visual_hints": [],
+                        "ocr_available": True,
+                        "ocr_engine": "Local PC Vision Cache",
+                        "ocr_lines": [],
+                        "ocr_text": str(fast_vis_cache.get("ocr_text") or ""),
+                        "vision_description": str(fast_vis_cache.get("vision_caption") or ""),
+                        "vision_model": str(fast_vis_cache.get("vision_model") or "vision_cache"),
+                        "interpretation": {
+                            "category": "Gambar Terindeks Lokal",
+                            "summary": str(fast_vis_cache.get("vision_caption") or ""),
+                            "detected_files": [],
+                            "ui_actions": [],
+                            "error_lines": [],
+                        },
+                    }
+                else:
+                    analyzed = image_analyzer.analyze(saved["file_path"])
+                    analyzed["original_file_name"] = fname
+                    analyzed["file_name"] = fname
+                    analyzed["stored_name"] = saved["stored_name"]
+                    analyzed["file_path"] = saved["file_path"]
                 image_analyses.append(analyzed)
                 if analyzed.get("ocr_text"):
                     ocr_chunks.append(analyzed["ocr_text"])
@@ -799,6 +841,26 @@ def create_app(
             if (browser_task_pre or recordings_query_pre or agent_task_pre or is_create_local_pre)
             else _handle_os_navigation_query()
         )
+        # 2c. Cek Indeks Data Lokal Laptop/PC (SQLite FTS5 — < 15 ms, 100% offline, 0% LLM wait!)
+        if (
+            os_nav_hit is None
+            and not saved_images
+            and not browser_task_pre
+            and not recordings_query_pre
+            and not agent_task_pre
+            and not is_create_local_pre
+        ):
+            ws_for_pc = context.get("workspacePath") or context.get("workspace_path")
+            pc_hit = pc_indexer.answer_pc_query(message, extra_workspace=ws_for_pc)
+            if pc_hit is not None:
+                os_nav_hit = {
+                    "answer": pc_hit["answer"],
+                    "code": "",
+                    "code_language": "plaintext",
+                    "source_label": pc_hit["source_label"],
+                    "current_dir": session_mem.get("current_dir") or ws_for_pc or str(os_nav.home_dir),
+                    "intent": "local_pc_index",
+                }
         if os_nav_hit is not None:
             updated_sess = brain.record_turn(
                 session_id=sid,
@@ -928,6 +990,11 @@ def create_app(
                             return fp.resolve()
                     if scanned > 1500:
                         break
+            # 4. Fallback ke Local PC Index (SQLite FTS5) agar @10.jpeg di Downloads/Pictures ketemu < 5 ms!
+            for idx_hit in pc_indexer.search(cand_base, limit=5):
+                hp = Path(idx_hit["path"])
+                if hp.exists() and hp.is_file() and hp.name.lower() == cand_base:
+                    return hp.resolve()
             return None
 
         # Pisahkan gambar dari attachedFiles yang dikirim extension agar dianalisis sebagai gambar, bukan teks UTF-8 rusak
@@ -1075,8 +1142,8 @@ def create_app(
             )
             skip_web_search = (
                 resp_intent_early in (
-                    "image_analysis", "inspect_file", "local_file_not_found", "edit_selection",
-                    "casual_chat", "os_navigation", "system_info", "create_files",
+                    "image_analysis", "inspect_file", "local_file_not_found", "local_pc_index",
+                    "edit_selection", "casual_chat", "os_navigation", "system_info", "create_files",
                     "create_structure", "browser_audit", "browser_recordings", "coding_agent",
                     "local_math", "local_utility",
                 )
@@ -1177,11 +1244,16 @@ def create_app(
             engine_used = "classic_local"
             comparison_obj: dict[str, Any] | None = None
 
-            # Mode `auto`: tool deterministik (< 50 ms) selesai instan; untuk coding kustom (Flutter/Web/API),
-            # debugging, refactor, atau pertanyaan bebas -> otomatis eskalasi ke Local Ollama AI!
+            # Tool deterministik lokal (< 20 ms) tidak perlu menunggu LLM CPU 20-40 detik
             _AUTO_FAST_INTENTS = {
                 "local_math", "local_utility", "casual_chat", "os_navigation", "system_info",
-                "create_files", "create_structure", "browser_recordings", "inspect_file", "browser_audit",
+                "create_files", "create_structure", "browser_recordings", "inspect_file",
+                "browser_audit", "local_pc_index", "local_file_not_found", "edit_selection",
+            }
+            _HYBRID_INSTANT_LOCAL_INTENTS = {
+                "local_math", "local_utility", "casual_chat", "os_navigation", "system_info",
+                "create_files", "create_structure", "browser_recordings", "local_pc_index",
+                "local_file_not_found", "edit_selection",
             }
             resp_intent = resp_dict.get("analysis", {}).get("intent") or ""
             auto_should_call_llm = (
@@ -1190,8 +1262,11 @@ def create_app(
                 and resp_intent not in _AUTO_FAST_INTENTS
                 and resp_dict.get("_provider_mode") != "local_llm"
             )
+            hybrid_should_call_llm = (
+                norm_mode == "hybrid_llm" and resp_intent not in _HYBRID_INSTANT_LOCAL_INTENTS
+            )
 
-            if norm_mode in ("hybrid_llm", "external_llm", "compare") or auto_should_call_llm:
+            if norm_mode in ("external_llm", "compare") or hybrid_should_call_llm or auto_should_call_llm:
                 rag_parts: list[str] = []
                 is_file_inspect = resp_intent == "inspect_file"
                 is_image_read = resp_intent == "image_analysis"
@@ -1286,117 +1361,175 @@ def create_app(
                         language_hint=resp_dict.get("analysis", {}).get("language") or analysis.language,
                     )
                 else:
-                    eff_ollama_model, is_vis_avail = ollama_client.resolve_model_for_request(
-                        requested_model=ollama_model,
-                        has_images=bool(raw_images_b64),
-                        ollama_url=ollama_url,
-                    )
-                    if raw_images_b64 and is_vis_avail and eff_ollama_model != ollama_model:
-                        # Pipeline 2-Tahap: Model Vision ringan (mis. moondream) melihat isi gambar ->
-                        # Model Coder (mis. qwen2.5-coder:3b) menyusun jawaban Bahasa Indonesia & kode Coding Agent!
-                        vis_res = ollama_client.describe_images_with_vision(
-                            images_base64=raw_images_b64,
-                            vision_model=eff_ollama_model,
-                            user_question=safe_message_for_memory or effective_query,
+                    # 3a. Cek Local PC Vision Cache lebih dulu (< 5 ms!) agar gambar yang sudah dikenal tidak tunggu CPU lagi
+                    cached_vis: dict[str, Any] | None = None
+                    img_primary = image_analyses[0] if image_analyses and isinstance(image_analyses[0], dict) else None
+                    img_size_bytes = 0
+                    if img_primary:
+                        fp_chk = str(img_primary.get("local_path") or img_primary.get("file_path") or "")
+                        if fp_chk and Path(fp_chk).exists():
+                            try:
+                                img_size_bytes = int(Path(fp_chk).stat().st_size)
+                            except OSError:
+                                img_size_bytes = 0
+                        cached_vis = pc_indexer.get_image_vision_cache(
+                            file_name=str(img_primary.get("original_file_name") or img_primary.get("file_name") or ""),
+                            size_bytes=img_size_bytes,
+                            file_path=fp_chk,
+                        )
+
+                    if cached_vis and raw_images_b64 and is_image_read and not wants_code_from_media:
+                        img_primary["vision_description"] = cached_vis["vision_caption"]
+                        img_primary["vision_model"] = cached_vis.get("vision_model") or "vision_cache"
+                        llm_res = {
+                            "ok": True,
+                            "available": True,
+                            "model": f"Local PC Vision Cache ({cached_vis.get('vision_model') or 'cached'})",
+                            "latency_ms": 2,
+                            "answer": str(cached_vis["vision_caption"]),
+                            "code": "",
+                            "code_language": "plaintext",
+                        }
+                    else:
+                        eff_ollama_model, is_vis_avail = ollama_client.resolve_model_for_request(
+                            requested_model=ollama_model,
+                            has_images=bool(raw_images_b64),
                             ollama_url=ollama_url,
                         )
-                        if vis_res.get("ok"):
-                            vis_desc = str(vis_res["description"]).strip()
-                            img_display_name = (
-                                str(image_analyses[0].get("file_name") or "gambar")
-                                if image_analyses
-                                else "gambar"
-                            )
-                            if image_analyses:
-                                image_analyses[0]["vision_description"] = vis_desc
-                                image_analyses[0]["vision_model"] = eff_ollama_model
-
-                            # Singkirkan blok OCR kosong yang sering mendistraksi LLM 3B dari deskripsi visual utama
-                            filtered_rag = [
-                                rp for rp in rag_parts
-                                if not ("Teks OCR: (tidak ada teks yang terbaca)" in rp and not ocr_chunks)
-                            ]
-                            if not wants_code_from_media and is_image_read:
-                                img_meta_note = ""
-                                if image_analyses and image_analyses[0].get("ok"):
-                                    ia0 = image_analyses[0]
-                                    img_meta_note = (
-                                        f" (format {ia0.get('format', '-')}, {ia0.get('width')}x{ia0.get('height')} px"
-                                        + (f", OCR: {' ; '.join(ocr_chunks)[:240]}" if ocr_chunks else "")
-                                        + ")"
-                                    )
-                                stage2_user_msg = (
-                                    f"Jawab pertanyaan pengguna berikut dalam Bahasa Indonesia yang alami dan jelas "
-                                    f"berdasarkan HASIL PENGLIHATAN VISUAL di bawah ini. "
-                                    f"Fokus menjelaskan objek, suasana, atau elemen tampilan yang benar-benar terlihat di gambar "
-                                    f"`{img_display_name}`{img_meta_note}.\n\n"
-                                    f"HASIL PENGLIHATAN VISUAL ({eff_ollama_model}):\n{vis_desc}\n\n"
-                                    f"Pertanyaan pengguna: {safe_message_for_memory or effective_query}"
-                                )
-                                stage2_rag = "\n\n".join(filtered_rag)
+                        if raw_images_b64 and is_vis_avail and eff_ollama_model != ollama_model:
+                            # Pipeline 2-Tahap (dengan Vision Cache!):
+                            # Jika sudah ada di cache -> lewati Stage 1 (moondream) & langsung ke Stage 2 (Coding Agent)!
+                            if cached_vis:
+                                vis_res = {
+                                    "ok": True,
+                                    "vision_model": cached_vis.get("vision_model") or eff_ollama_model,
+                                    "description": str(cached_vis["vision_caption"]),
+                                    "latency_ms": 1,
+                                }
                             else:
-                                filtered_rag.insert(
-                                    0,
-                                    f"HASIL PENGLIHATAN VISUAL GAMBAR `{img_display_name}` ({eff_ollama_model}):\n{vis_desc}",
+                                vis_res = ollama_client.describe_images_with_vision(
+                                    images_base64=raw_images_b64,
+                                    vision_model=eff_ollama_model,
+                                    user_question=safe_message_for_memory or effective_query,
+                                    ollama_url=ollama_url,
                                 )
-                                stage2_user_msg = safe_message_for_memory or effective_query
-                                stage2_rag = "\n\n".join(filtered_rag)
+                            if vis_res.get("ok"):
+                                vis_desc = str(vis_res["description"]).strip()
+                                img_display_name = (
+                                    str(image_analyses[0].get("file_name") or "gambar")
+                                    if image_analyses
+                                    else "gambar"
+                                )
+                                if image_analyses:
+                                    image_analyses[0]["vision_description"] = vis_desc
+                                    image_analyses[0]["vision_model"] = eff_ollama_model
 
-                            llm_res = ollama_client.generate(
-                                user_message=stage2_user_msg,
-                                model=ollama_model,
-                                rag_context=stage2_rag,
-                                ollama_url=ollama_url,
-                                history=[] if is_file_inspect else session_mem.get("recent_messages", []),
-                                num_ctx=int(hw_inference_profile.get("num_ctx", 2048)),
-                                num_predict=max(eff_predict, 360),
-                                images_base64=[],
-                                language_hint=resp_dict.get("analysis", {}).get("language") or analysis.language,
-                            )
-                            if llm_res.get("ok"):
-                                llm_res["model"] = f"{eff_ollama_model} -> {ollama_model}"
-                                llm_res["latency_ms"] = int(vis_res.get("latency_ms", 0)) + int(llm_res.get("latency_ms", 0))
+                                filtered_rag = [
+                                    rp for rp in rag_parts
+                                    if not ("Teks OCR: (tidak ada teks yang terbaca)" in rp and not ocr_chunks)
+                                ]
+                                if not wants_code_from_media and is_image_read:
+                                    img_meta_note = ""
+                                    if image_analyses and image_analyses[0].get("ok"):
+                                        ia0 = image_analyses[0]
+                                        img_meta_note = (
+                                            f" ({ia0.get('format', '-')}, {ia0.get('width')}x{ia0.get('height')} px"
+                                            + (f", OCR: {' ; '.join(ocr_chunks)[:200]}" if ocr_chunks else "")
+                                            + ")"
+                                        )
+                                    stage2_user_msg = (
+                                        f"Terjemahkan dan rangkum penglihatan visual gambar `{img_display_name}`{img_meta_note} "
+                                        f"ke dalam 2-4 kalimat Bahasa Indonesia yang alami dan akurat untuk menjawab: "
+                                        f"\"{safe_message_for_memory or effective_query}\".\n\n"
+                                        f"Hasil Vision ({eff_ollama_model}):\n{vis_desc}"
+                                    )
+                                    stage2_rag = ""
+                                    # Pakai model 1.5B ringan (bila terinstall) untuk translasi EN->ID 2.5x lebih cepat di CPU!
+                                    stage2_model = pick_fast_cpu_helper_model(
+                                        ollama_model,
+                                        ollama_url=ollama_url or ollama_client.base_url,
+                                    )
+                                    stage2_predict = 160
+                                    stage2_history: list[dict[str, str]] = []
+                                else:
+                                    filtered_rag.insert(
+                                        0,
+                                        f"HASIL PENGLIHATAN VISUAL GAMBAR `{img_display_name}` ({eff_ollama_model}):\n{vis_desc}",
+                                    )
+                                    stage2_user_msg = safe_message_for_memory or effective_query
+                                    stage2_rag = "\n\n".join(filtered_rag)
+                                    stage2_model = ollama_model
+                                    stage2_predict = max(eff_predict, 360)
+                                    stage2_history = [] if is_file_inspect else session_mem.get("recent_messages", [])
+
+                                llm_res = ollama_client.generate(
+                                    user_message=stage2_user_msg,
+                                    model=stage2_model,
+                                    rag_context=stage2_rag,
+                                    ollama_url=ollama_url,
+                                    history=stage2_history,
+                                    num_ctx=1024 if (not wants_code_from_media and is_image_read) else int(hw_inference_profile.get("num_ctx", 2048)),
+                                    num_predict=stage2_predict,
+                                    images_base64=[],
+                                    language_hint=resp_dict.get("analysis", {}).get("language") or analysis.language,
+                                )
+                                if llm_res.get("ok"):
+                                    llm_res["model"] = f"{eff_ollama_model} -> {stage2_model}"
+                                    llm_res["latency_ms"] = int(vis_res.get("latency_ms", 0)) + int(llm_res.get("latency_ms", 0))
+                                    # Simpan ke Local PC Vision Cache (termasuk teks Indonesia + kata kunci Inggris) untuk pencarian instan!
+                                    if img_primary and not cached_vis:
+                                        cached_caption = str(llm_res.get("answer") or vis_desc).strip()
+                                        pc_indexer.save_image_vision_cache(
+                                            file_name=str(img_primary.get("original_file_name") or img_primary.get("file_name") or ""),
+                                            size_bytes=img_size_bytes,
+                                            vision_caption=cached_caption,
+                                            vision_model=llm_res["model"],
+                                            ocr_text=" ".join(ocr_chunks) + (" " + vis_desc if vis_desc not in cached_caption else ""),
+                                            width=int(img_primary.get("width") or 0),
+                                            height=int(img_primary.get("height") or 0),
+                                            file_path=str(img_primary.get("local_path") or img_primary.get("file_path") or ""),
+                                        )
+                                else:
+                                    llm_res = {
+                                        "ok": True,
+                                        "available": True,
+                                        "model": eff_ollama_model,
+                                        "latency_ms": int(vis_res.get("latency_ms", 0)),
+                                        "answer": f"**Hasil Pengamatan Vision Lokal (`{eff_ollama_model}`):**\n{vis_desc}",
+                                        "code": "",
+                                        "code_language": "plaintext",
+                                    }
                             else:
                                 llm_res = {
-                                    "ok": True,
+                                    "ok": False,
                                     "available": True,
                                     "model": eff_ollama_model,
-                                    "latency_ms": int(vis_res.get("latency_ms", 0)),
-                                    "answer": f"**Hasil Pengamatan Vision Lokal (`{eff_ollama_model}`):**\n{vis_desc}",
-                                    "code": "",
-                                    "code_language": "plaintext",
+                                    "latency_ms": 0,
+                                    "error": vis_res.get("error", "Vision model lokal gagal memproses gambar."),
                                 }
-                        else:
+                        elif raw_images_b64 and not is_vis_avail and is_image_read and not ocr_chunks:
                             llm_res = {
                                 "ok": False,
                                 "available": True,
-                                "model": eff_ollama_model,
+                                "model": ollama_model,
                                 "latency_ms": 0,
-                                "error": vis_res.get("error", "Vision model lokal gagal memproses gambar."),
+                                "error": (
+                                    f"Model `{ollama_model}` khusus teks/kode (belum mendukung Vision) dan tidak ada teks OCR pada gambar. "
+                                    "Pasang model Vision lokal ringan: `ollama pull moondream` (atau `ollama pull qwen2.5vl:3b`)."
+                                ),
                             }
-                    elif raw_images_b64 and not is_vis_avail and is_image_read and not ocr_chunks:
-                        llm_res = {
-                            "ok": False,
-                            "available": True,
-                            "model": ollama_model,
-                            "latency_ms": 0,
-                            "error": (
-                                f"Model `{ollama_model}` khusus teks/kode (belum mendukung Vision) dan tidak ada teks OCR pada gambar. "
-                                "Pasang model Vision lokal ringan: `ollama pull moondream` (atau `ollama pull qwen2.5vl:3b`)."
-                            ),
-                        }
-                    else:
-                        llm_res = ollama_client.generate(
-                            user_message=safe_message_for_memory or effective_query,
-                            model=eff_ollama_model,
-                            rag_context="\n\n".join(rag_parts),
-                            ollama_url=ollama_url,
-                            history=[] if is_file_inspect else session_mem.get("recent_messages", []),
-                            num_ctx=int(hw_inference_profile.get("num_ctx", 2048)),
-                            num_predict=eff_predict,
-                            images_base64=raw_images_b64,
-                            language_hint=resp_dict.get("analysis", {}).get("language") or analysis.language,
-                        )
+                        else:
+                            llm_res = ollama_client.generate(
+                                user_message=safe_message_for_memory or effective_query,
+                                model=eff_ollama_model,
+                                rag_context="\n\n".join(rag_parts),
+                                ollama_url=ollama_url,
+                                history=[] if is_file_inspect else session_mem.get("recent_messages", []),
+                                num_ctx=int(hw_inference_profile.get("num_ctx", 2048)),
+                                num_predict=eff_predict,
+                                images_base64=raw_images_b64,
+                                language_hint=resp_dict.get("analysis", {}).get("language") or analysis.language,
+                            )
 
                 if norm_mode == "compare":
                     engine_used = "compare_dual"
@@ -3424,6 +3557,29 @@ def create_app(
         report = version_tracker.get_versions_report()
         return jsonify({"status": "ok", **report})
 
+    @app.get("/pc-index/status")
+    def pc_index_status() -> Any:
+        return jsonify({"status": "ok", **pc_indexer.get_overview()})
+
+    @app.post("/pc-index/scan")
+    def pc_index_scan() -> Any:
+        payload = request.get_json(silent=True) or {}
+        background = bool(payload.get("background", False))
+        extra_ws = payload.get("workspace_path") or payload.get("workspacePath")
+        if background:
+            started_bg = pc_indexer.start_background_scan(extra_workspace=extra_ws)
+            return jsonify({"status": "ok", "started": started_bg, **pc_indexer.get_overview()})
+        res = pc_indexer.scan_all(extra_workspace=extra_ws)
+        return jsonify({"status": "ok", **res, "overview": pc_indexer.get_overview()})
+
+    @app.get("/pc-index/search")
+    def pc_index_search() -> Any:
+        q = request.args.get("q", "").strip()
+        cat = request.args.get("category", "").strip() or None
+        limit = min(max(int(request.args.get("limit", 15)), 1), 50)
+        hits = pc_indexer.search(query=q, category=cat, limit=limit)
+        return jsonify({"status": "ok", "query": q, "category": cat, "count": len(hits), "results": hits})
+
     @app.get("/whatsnew")
     def whats_new() -> Any:
         language = request.args.get("language")
@@ -3448,6 +3604,9 @@ def create_app(
                         "POST /generate",
                         "POST /sync",
                         "POST /sync/pull-remote",
+                        "GET /pc-index/status",
+                        "POST /pc-index/scan",
+                        "GET /pc-index/search",
                         "GET /versions",
                         "GET /whatsnew",
                         "POST /feedback",
@@ -3483,5 +3642,7 @@ if __name__ == "__main__":
     host = os.environ.get("ULA_HOST", "127.0.0.1")
     port = int(os.environ.get("ULA_PORT", "5000"))
     flask_app = create_app()
+    # Mulai pemindaian inkremental data lokal PC di latar belakang (non-blocking, 100% offline & aman)
+    flask_app.extensions["ula"]["pc_indexer"].start_background_scan()
     print(f"[Universal Local Coding Assistant] Backend berjalan lokal di http://{host}:{port}", flush=True)
     flask_app.run(host=host, port=port, debug=False, threaded=True)

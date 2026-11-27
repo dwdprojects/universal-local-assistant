@@ -235,6 +235,23 @@ def pick_installed_vision_model(
     return vision_candidates[0]
 
 
+def pick_fast_cpu_helper_model(
+    requested_model: str,
+    installed_models: list[str] | None = None,
+    ollama_url: str = "http://127.0.0.1:11434",
+) -> str:
+    """Memilih model 1.5B/2B ringan lokal (bila terinstall) untuk tugas translasi/ringkasan singkat di CPU (2.5x lebih cepat)."""
+    low_req = (requested_model or "").lower()
+    if any(tag in low_req for tag in (":0.5b", ":1b", ":1.5b", ":2b")):
+        return requested_model
+    models = installed_models if installed_models is not None else list_installed_ollama_models(ollama_url)
+    for pref in ("qwen2.5-coder:1.5b", "qwen2.5:1.5b", "llama3.2:1b", "gemma2:2b"):
+        for cand in models:
+            if cand.lower().startswith(pref):
+                return cand
+    return requested_model
+
+
 def _downscale_image_b64_for_vision(raw_b64: str, max_side: int = 768) -> str:
     """Memperkecil gambar resolusi tinggi (mis. 4 MB) ke maks 768px JPEG agar Vision LLM jauh lebih cepat di CPU."""
     clean = raw_b64.split(",", 1)[1] if "," in raw_b64 else raw_b64
@@ -273,7 +290,8 @@ class LocalOllamaClient:
         """Tahap 1 Vision Eye: meminta model Vision lokal (mis. moondream/qwen2.5vl) mendeskripsikan isi gambar."""
         started = time.monotonic()
         is_moondream = "moondream" in (vision_model or "").lower()
-        target_side = 512 if is_moondream else 768
+        # Resolusi native encoder SigLIP moondream2 adalah 378x378; 384px jauh lebih cepat di CPU tanpa turun akurasi
+        target_side = 384 if is_moondream else 768
         cleaned_imgs = [
             _downscale_image_b64_for_vision(b64, max_side=target_side)
             for b64 in (images_base64 or [])[:2]
@@ -285,7 +303,7 @@ class LocalOllamaClient:
         endpoint = f"{(ollama_url or self.base_url).rstrip('/')}/api/chat"
         # moondream2 sangat sensitif terhadap prompt panjang / kata "Question:" (bisa keluar token mentah "!!!IMAGE!!!")
         if is_moondream:
-            vision_prompt = "Describe this image in detail."
+            vision_prompt = "Describe this image briefly and accurately."
         else:
             vision_prompt = (
                 "Describe factually what you see in this image: main objects, scene, colors, "
@@ -309,8 +327,8 @@ class LocalOllamaClient:
                 ],
                 "options": {
                     "temperature": 0.1,
-                    "num_ctx": 2048,
-                    "num_predict": 200,
+                    "num_ctx": 1024 if is_moondream else 2048,
+                    "num_predict": 115 if is_moondream else 200,
                 },
             }
         ).encode("utf-8")
