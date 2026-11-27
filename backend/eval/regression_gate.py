@@ -64,11 +64,11 @@ class RegressionGate:
         baseline_eval = base_runner.run(verify_code=True, active_sdk_versions=active_sdk_versions)
         base_m = baseline_eval.get("metrics") or {}
 
-        # 2. Shadow KB di direktori temporer (tidak menyentuh knowledge_base.json asli!)
+        # 2. Shadow KB di direktori temporer (tidak menyentuh knowledge_base.json/shards asli!)
         with tempfile.TemporaryDirectory(prefix="ula_shadow_kb_") as tmp_dir:
             shadow_path = Path(tmp_dir) / "shadow_kb.json"
             shadow_data = copy.deepcopy(self.kb.data)
-            shadow_entries = list(shadow_data.get("entries", []))
+            shadow_entries = copy.deepcopy(self.kb.get_all_entries())
             for cand in candidate_entries:
                 shadow_entries.append(dict(cand))
             shadow_data["entries"] = shadow_entries

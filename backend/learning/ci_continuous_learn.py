@@ -205,17 +205,17 @@ def run_continuous_learning_cycle(
                         }
                     )
 
-    # Tahap 3: Atomic commit ke knowledge_base.json & auto-register bahasa baru + audit log
+    # Tahap 3: Atomic commit ke shard per bahasa (`knowledge/<lang>.jsonl`) + manifest `knowledge_base.json`
     promoted_ids: list[str] = []
+    replaced_ids: list[str] = []
     newly_registered_languages: list[str] = []
+    shard_stats: dict[str, Any] = kb.get_shard_stats()
     if approved and not dry_run:
-        entries_list = list(kb.data.get("entries", []))
-        for item in approved:
-            entries_list.append(item)
-            promoted_ids.append(str(item["id"]))
-        kb.data["entries"] = entries_list
         newly_registered_languages = _auto_register_languages(kb, approved)
-        kb._save_atomic()
+        upsert_res = kb.upsert_entries(approved)
+        promoted_ids = [str(item["id"]) for item in approved]
+        replaced_ids = list(upsert_res.get("replaced_ids") or [])
+        shard_stats = upsert_res.get("shard_stats") or kb.get_shard_stats()
 
         # Simpan ringkasan audit di eval/learning_history.json (terlacak di git agar tren terlihat nyata)
         history_records: list[dict[str, Any]] = []
@@ -231,12 +231,14 @@ def run_continuous_learning_cycle(
                 "run_at": datetime.now(timezone.utc).isoformat(),
                 "promoted_count": len(promoted_ids),
                 "promoted_ids": promoted_ids,
+                "replaced_ids": replaced_ids,
                 "newly_registered_languages": newly_registered_languages,
                 "languages_covered": sorted({str(it.get("language") or "general") for it in approved}),
                 "sources": [str(it.get("source") or "") for it in approved],
                 "metrics_after": final_gate_report.get("candidate_metrics", {}),
-                "total_kb_entries": len(entries_list),
+                "total_kb_entries": int(upsert_res.get("total_entries", len(kb.get_all_entries()))),
                 "total_languages": len(kb.data.get("languages") or {}),
+                "shards_by_language": shard_stats.get("shards_by_language", {}),
             }
         )
         resolved_hist.parent.mkdir(parents=True, exist_ok=True)
@@ -253,11 +255,13 @@ def run_continuous_learning_cycle(
         "harvested_total": len(raw_candidates),
         "promoted_count": len(promoted_ids),
         "promoted_ids": promoted_ids,
+        "replaced_ids": replaced_ids,
         "newly_registered_languages": newly_registered_languages,
         "skipped_duplicates": len(skipped_duplicates),
         "rejected_code": rejected_code,
         "quarantined_regression": quarantined_regression,
         "regression_metrics": final_gate_report.get("candidate_metrics", {}),
+        "shard_stats": shard_stats,
     }
 
 
