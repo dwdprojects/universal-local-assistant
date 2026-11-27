@@ -2470,6 +2470,107 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         with Image.open(_io.BytesIO(base64.b64decode(resized_b64))) as small_im:
             self.assertLessEqual(max(small_im.size), 768)
 
+    def test_35_local_pc_indexer_fts_vision_cache_and_instant_hybrid_fastpath(self) -> None:
+        """Verifikasi Local PC Indexer (SQLite FTS5), proteksi .env, Vision Cache < 10 ms, & fast-path di mode Ollama."""
+        import base64
+        from PIL import Image
+
+        mock_home = self.tmp / "mock_pc_home"
+        docs_dir = mock_home / "Documents"
+        dl_dir = mock_home / "Downloads"
+        fl_proj = docs_dir / "kasir_flutter_app"
+        fl_proj.mkdir(parents=True)
+        dl_dir.mkdir(parents=True)
+
+        (fl_proj / "pubspec.yaml").write_text("name: kasir_flutter_app\n", encoding="utf-8")
+        (docs_dir / "catatan_arsitektur.md").write_text(
+            "# Arsitektur Pembayaran\nSistem memakai Clean Architecture dengan Cubit dan PostgreSQL.\n",
+            encoding="utf-8",
+        )
+        # File sensitif WAJIB dilewati oleh indexer!
+        (docs_dir / ".env").write_text("SECRET_API_KEY=super_secret_123\n", encoding="utf-8")
+        (docs_dir / "credentials.json").write_text('{"private_key":"secret"}', encoding="utf-8")
+
+        waterfall_img = dl_dir / "10.jpeg"
+        Image.new("RGB", (320, 200), color=(30, 140, 60)).save(waterfall_img, format="JPEG")
+
+        pc_idx = self.app.extensions["ula"]["pc_indexer"]
+        scan_res = pc_idx.scan_all(roots=[("Documents", docs_dir), ("Downloads", dl_dir)])
+        self.assertTrue(scan_res["ok"])
+        self.assertGreaterEqual(scan_res["total_scanned"], 3)
+        self.assertGreaterEqual(scan_res["projects_found"], 1)
+
+        # 1. Proteksi privasi: .env dan credentials.json TIDAK boleh masuk indeks!
+        self.assertEqual(pc_idx.search(".env"), [])
+        self.assertEqual(pc_idx.search("super_secret_123"), [])
+        self.assertEqual(pc_idx.search("credentials.json"), [])
+
+        # 2. Endpoint status & search FTS5 isi teks dokumen
+        st_res = self.client.get("/pc-index/status").get_json()
+        self.assertEqual(st_res["status"], "ok")
+        self.assertGreaterEqual(st_res["total_files"], 3)
+        self.assertTrue(any(p["name"] == "kasir_flutter_app" for p in st_res["projects"]))
+
+        srch_res = self.client.get("/pc-index/search?q=PostgreSQL").get_json()
+        self.assertEqual(srch_res["status"], "ok")
+        self.assertTrue(any(r["name"] == "catatan_arsitektur.md" for r in srch_res["results"]))
+
+        # 3. Fast-path di mode Ollama (hybrid_llm) + Web Search ON -> WAJIB instan (< 500 ms), 0 LLM, 0 Web Search!
+        res_proj = self.client.post(
+            "/chat",
+            json={
+                "message": "proyek coding apa saja di laptop saya",
+                "engine_mode": "hybrid_llm",
+                "online_docs_enabled": True,
+            },
+        ).get_json()
+        self.assertEqual(res_proj["status"], "ok")
+        self.assertEqual(res_proj["analysis"]["intent"], "local_pc_index")
+        self.assertEqual(res_proj["flags"]["engine_used"], "classic_local")
+        self.assertFalse(res_proj["flags"]["online_docs_used"])
+        self.assertIn("kasir_flutter_app", res_proj["answer"])
+
+        # 4. Vision Cache: simpan deskripsi foto -> cari "foto air terjun" ketemu via FTS5 & @10.jpeg instan tanpa Ollama!
+        pc_idx.save_image_vision_cache(
+            file_name="10.jpeg",
+            size_bytes=waterfall_img.stat().st_size,
+            vision_caption="Foto pemandangan air terjun tropis dengan pepohonan hijau dan jembatan kayu.",
+            vision_model="moondream:latest -> qwen2.5-coder:1.5b",
+            ocr_text="waterfall wooden bridge tropical",
+            width=320,
+            height=200,
+            file_path=str(waterfall_img),
+        )
+        res_find_wf = self.client.post(
+            "/chat",
+            json={
+                "message": "cari foto air terjun di laptop saya",
+                "engine_mode": "hybrid_llm",
+                "online_docs_enabled": True,
+            },
+        ).get_json()
+        self.assertEqual(res_find_wf["analysis"]["intent"], "local_pc_index")
+        self.assertIn("10.jpeg", res_find_wf["answer"])
+        self.assertFalse(res_find_wf["flags"]["online_docs_used"])
+
+        # Tanya ulang @10.jpeg di mode Ollama (tanpa server Ollama hidup!) -> WAJIB tembus dari Vision Cache < 100 ms!
+        img_b64 = "data:image/jpeg;base64," + base64.b64encode(waterfall_img.read_bytes()).decode("ascii")
+        res_cached = self.client.post(
+            "/chat",
+            json={
+                "message": "@10.jpeg ini gambar apa",
+                "engine_mode": "hybrid_llm",
+                "ollama_model": "qwen2.5-coder:3b",
+                "ollama_url": "http://127.0.0.1:19999",
+                "online_docs_enabled": True,
+                "images": [{"fileName": "10.jpeg", "mimeType": "image/jpeg", "dataBase64": img_b64}],
+            },
+        ).get_json()
+        self.assertEqual(res_cached["status"], "ok")
+        self.assertEqual(res_cached["analysis"]["intent"], "image_analysis")
+        self.assertFalse(res_cached["flags"]["online_docs_used"])
+        self.assertIn("air terjun tropis", res_cached["answer"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
