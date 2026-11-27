@@ -2421,6 +2421,44 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         self.assertFalse(res_af_img["flags"]["online_docs_used"])
         self.assertEqual(len(res_af_img["image_analyses"]), 1)
 
+        # 6. Deduplikasi: bila extension mengirim `images=[{fileName: "10.jpeg"}]` DAN pesan berisi `@10.jpeg` -> WAJIB 1 analisis (tidak 2x!)
+        import base64
+        from local_llm_client import LocalOllamaClient
+
+        img_b64 = "data:image/jpeg;base64," + base64.b64encode(img_path.read_bytes()).decode("ascii")
+        res_dedup = self.client.post(
+            "/chat",
+            json={
+                "message": "@10.jpeg ini gambar apa",
+                "engine_mode": "classic",
+                "online_docs_enabled": True,
+                "images": [{"fileName": "10.jpeg", "mimeType": "image/jpeg", "dataBase64": img_b64}],
+                "context": {"workspacePath": str(ws)},
+            },
+        ).get_json()
+        self.assertEqual(res_dedup["analysis"]["intent"], "image_analysis")
+        self.assertEqual(len(res_dedup["image_analyses"]), 1)
+        self.assertEqual(res_dedup["image_analyses"][0]["file_name"], "10.jpeg")
+        self.assertFalse(res_dedup["flags"]["online_docs_used"])
+
+        # 7. Auto-Vision Model Router: teks tetap pakai coder, gambar otomatis pakai model Vision lokal bila terinstall
+        oc = LocalOllamaClient()
+        chosen_text, is_vis_t = oc.resolve_model_for_request(
+            "qwen2.5-coder:7b",
+            has_images=False,
+            installed_models=["qwen2.5-coder:7b", "moondream:latest", "qwen2.5vl:3b"],
+        )
+        self.assertEqual(chosen_text, "qwen2.5-coder:7b")
+        self.assertFalse(is_vis_t)
+
+        chosen_vis, is_vis_i = oc.resolve_model_for_request(
+            "qwen2.5-coder:7b",
+            has_images=True,
+            installed_models=["qwen2.5-coder:7b", "moondream:latest", "qwen2.5vl:3b"],
+        )
+        self.assertEqual(chosen_vis, "qwen2.5vl:3b")
+        self.assertTrue(is_vis_i)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

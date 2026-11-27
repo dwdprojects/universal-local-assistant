@@ -480,13 +480,15 @@ def create_app(
                 saved = brain.save_media_image(sid, fname, b64, mime)
                 saved_images.append(saved)
                 analyzed = image_analyzer.analyze(saved["file_path"])
+                analyzed["original_file_name"] = fname
+                analyzed["file_name"] = fname
                 analyzed["stored_name"] = saved["stored_name"]
                 analyzed["file_path"] = saved["file_path"]
                 image_analyses.append(analyzed)
                 if analyzed.get("ocr_text"):
                     ocr_chunks.append(analyzed["ocr_text"])
             except Exception as exc:
-                image_analyses.append({"ok": False, "file_name": fname, "error": str(exc)})
+                image_analyses.append({"ok": False, "file_name": fname, "original_file_name": fname, "error": str(exc)})
 
         # 2. Cek apakah user menanyakan memori konteks sesi (`brain`)
         msg_l = (message or "").lower()
@@ -949,6 +951,10 @@ def create_app(
             str(f.get("fileName") or "").lower() for f in attached_files if isinstance(f, dict)
         } | {
             str(a.get("file_name") or "").lower() for a in image_analyses if isinstance(a, dict)
+        } | {
+            str(a.get("original_file_name") or "").lower() for a in image_analyses if isinstance(a, dict)
+        } | {
+            str(s.get("file_name") or "").lower() for s in saved_images if isinstance(s, dict)
         }
         for tok in mentioned_local_tokens[:4]:
             tok_base = Path(tok).name.lower()
@@ -1277,9 +1283,14 @@ def create_app(
                         language_hint=resp_dict.get("analysis", {}).get("language") or analysis.language,
                     )
                 else:
+                    eff_ollama_model, _is_vis = ollama_client.resolve_model_for_request(
+                        requested_model=ollama_model,
+                        has_images=bool(raw_images_b64),
+                        ollama_url=ollama_url,
+                    )
                     llm_res = ollama_client.generate(
                         user_message=safe_message_for_memory or effective_query,
-                        model=ollama_model,
+                        model=eff_ollama_model,
                         rag_context="\n\n".join(rag_parts),
                         ollama_url=ollama_url,
                         history=[] if is_file_inspect else session_mem.get("recent_messages", []),

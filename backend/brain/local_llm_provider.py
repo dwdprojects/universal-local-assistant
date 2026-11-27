@@ -166,9 +166,14 @@ class LocalLLMProvider(BrainProvider):
                 language_hint=lang_hint,
             )
         else:
+            eff_vis_model, _is_vis = self._ollama.resolve_model_for_request(
+                requested_model=self.model,
+                has_images=bool(images_b64),
+                ollama_url=self.base_url,
+            )
             res = self._ollama.generate(
                 user_message=query,
-                model=self.model,
+                model=eff_vis_model,
                 rag_context=rag_context,
                 ollama_url=self.base_url,
                 history=history,

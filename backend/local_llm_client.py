@@ -187,6 +187,7 @@ def parse_llm_response(content: str, user_message: str = "") -> tuple[str, str, 
 
 
 _VISION_MODEL_HINTS = ("vl", "vision", "llava", "moondream", "minicpm-v", "bakllava", "gemma3")
+_VISION_MODEL_PRIORITY = ("qwen2.5vl", "llama3.2-vision", "gemma3", "minicpm-v", "llava", "moondream", "bakllava")
 
 
 def is_vision_model(model_name: str) -> bool:
@@ -195,12 +196,62 @@ def is_vision_model(model_name: str) -> bool:
     return any(hint in low for hint in _VISION_MODEL_HINTS)
 
 
+def list_installed_ollama_models(
+    ollama_url: str = "http://127.0.0.1:11434",
+    timeout: float = 2.0,
+) -> list[str]:
+    """Mengambil daftar nama model yang sudah terinstall di Ollama lokal (`GET /api/tags`)."""
+    endpoint = f"{ollama_url.rstrip('/')}/api/tags"
+    try:
+        req = Request(endpoint, method="GET")
+        with urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            models = data.get("models") or []
+            return [str(m.get("name") or "").strip() for m in models if isinstance(m, dict) and m.get("name")]
+    except Exception:
+        return []
+
+
+def pick_installed_vision_model(
+    installed_models: list[str] | None = None,
+    ollama_url: str = "http://127.0.0.1:11434",
+) -> str | None:
+    """Memilih model Vision lokal terbaik yang sudah terinstall di Ollama (prioritas akurasi UI/foto)."""
+    models = installed_models if installed_models is not None else list_installed_ollama_models(ollama_url)
+    vision_candidates = [m for m in models if is_vision_model(m)]
+    if not vision_candidates:
+        return None
+    for pref in _VISION_MODEL_PRIORITY:
+        for cand in vision_candidates:
+            if pref in cand.lower():
+                return cand
+    return vision_candidates[0]
+
+
 class LocalOllamaClient:
     """Klien ringan untuk Ollama lokal (`127.0.0.1:11434`) dengan proteksi timeout."""
 
     def __init__(self, base_url: str = "http://127.0.0.1:11434", timeout: int = 85) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+
+    def resolve_model_for_request(
+        self,
+        requested_model: str,
+        has_images: bool = False,
+        ollama_url: str | None = None,
+        installed_models: list[str] | None = None,
+    ) -> tuple[str, bool]:
+        """Memilih model Ollama otomatis: tetap pakai model coder untuk teks, auto-switch ke model Vision lokal bila ada gambar."""
+        if not has_images or is_vision_model(requested_model):
+            return requested_model, is_vision_model(requested_model)
+        vision_hit = pick_installed_vision_model(
+            installed_models=installed_models,
+            ollama_url=(ollama_url or self.base_url),
+        )
+        if vision_hit:
+            return vision_hit, True
+        return requested_model, False
 
     def generate(
         self,
