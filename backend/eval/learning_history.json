@@ -1,1 +1,41 @@
-[]
+[
+  {
+    "run_at": "2026-11-27T04:12:09.282061+00:00",
+    "promoted_count": 9,
+    "promoted_ids": [
+      "oss_gh_dart_sky24n_flutter_wanandroid",
+      "oss_gh_python_fastapi_fastapi",
+      "oss_gh_python_headroomlabs_ai_headroom",
+      "oss_gh_python_jina_ai_serve",
+      "oss_gh_go_gofiber_fiber",
+      "oss_gh_rust_actix_actix_web",
+      "oss_gh_rust_transact_rs_sqlx",
+      "official_rel_dart_flutter_3_19_0_0_1_pre",
+      "official_rel_dart_bloc_flutter_bloc_v9_1_2"
+    ],
+    "sources": [
+      "GitHub OSS: Sky24n/flutter_wanandroid (BSD-2-Clause) - https://github.com/Sky24n/flutter_wanandroid",
+      "GitHub OSS: fastapi/fastapi (MIT) - https://github.com/fastapi/fastapi",
+      "GitHub OSS: headroomlabs-ai/headroom (Apache-2.0) - https://github.com/headroomlabs-ai/headroom",
+      "GitHub OSS: jina-ai/serve (Apache-2.0) - https://github.com/jina-ai/serve",
+      "GitHub OSS: gofiber/fiber (MIT) - https://github.com/gofiber/fiber",
+      "GitHub OSS: actix/actix-web (Apache-2.0) - https://github.com/actix/actix-web",
+      "GitHub OSS: transact-rs/sqlx (Apache-2.0) - https://github.com/transact-rs/sqlx",
+      "Official Release: Flutter SDK Official 3.19.0-0.1.pre (https://github.com/flutter/flutter/releases/tag/3.19.0-0.1.pre)",
+      "Official Release: Flutter BLoC / Cubit Official flutter_bloc-v9.1.2 (https://github.com/felangel/bloc/releases/tag/flutter_bloc-v9.1.2)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0603,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 44
+  }
+]
