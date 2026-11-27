@@ -1,4 +1,38 @@
-/* UI Sidebar Kanan bergaya Antigravity — Mengikuti Variabel Tema Native VS Code */
+/* ============================================================================
+   Universal Local Assistant — Antigravity-Inspired Editorial Chat UI
+   100% Native VS Code Theme Variables + Smooth Typography & Progressive Disclosure
+   ============================================================================ */
+
+:root {
+  --ula-font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, var(--vscode-font-family), sans-serif;
+  --ula-font-mono: var(--vscode-editor-font-family, "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace);
+  --ula-bg: var(--vscode-sideBar-background, #181a20);
+  --ula-fg: var(--vscode-foreground, #d8dee9);
+  --ula-muted: var(--vscode-descriptionForeground, rgba(216, 222, 233, 0.58));
+  --ula-hairline: color-mix(in srgb, var(--ula-fg) 9%, transparent);
+  --ula-hairline-strong: color-mix(in srgb, var(--ula-fg) 16%, transparent);
+  --ula-surface-soft: color-mix(in srgb, var(--ula-fg) 4.5%, var(--ula-bg));
+  --ula-surface-pill: color-mix(in srgb, var(--ula-fg) 6.5%, var(--ula-bg));
+  --ula-surface-hover: color-mix(in srgb, var(--ula-fg) 9%, transparent);
+  --ula-code-bg: color-mix(in srgb, var(--ula-fg) 7%, transparent);
+  --ula-code-fg: #e2be7d;
+  --ula-block-bg: color-mix(in srgb, var(--vscode-editor-background, #111318) 88%, var(--ula-bg));
+  --ula-accent: var(--vscode-textLink-foreground, #6aa6f8);
+  --ula-ok: #3fb950;
+  --ula-warn: #d29922;
+  --ula-err: #f85149;
+  --ula-radius-sm: 6px;
+  --ula-radius-md: 11px;
+  --ula-radius-lg: 15px;
+}
+
+body.vscode-light {
+  --ula-code-fg: #9a5b13;
+  --ula-hairline: color-mix(in srgb, var(--ula-fg) 11%, transparent);
+  --ula-hairline-strong: color-mix(in srgb, var(--ula-fg) 20%, transparent);
+  --ula-surface-soft: color-mix(in srgb, var(--ula-fg) 3.5%, var(--ula-bg));
+  --ula-surface-pill: color-mix(in srgb, var(--ula-fg) 5.5%, var(--ula-bg));
+}
 
 * {
   box-sizing: border-box;
@@ -9,16 +43,41 @@ body {
   margin: 0;
   padding: 0;
   height: 100%;
-  font-family: var(--vscode-font-family);
-  font-size: 13px;
-  color: var(--vscode-foreground);
-  background-color: var(--vscode-sideBar-background);
+  font-family: var(--ula-font-sans);
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--ula-fg);
+  background-color: var(--ula-bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+button {
+  font-family: inherit;
 }
 
 button:focus-visible,
-textarea:focus-visible {
-  outline: 1.5px solid var(--vscode-focusBorder);
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 1.5px solid var(--vscode-focusBorder, var(--ula-accent));
   outline-offset: 1px;
+}
+
+/* Custom Scrollbar Minimalis */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ula-fg) 16%, transparent);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--ula-fg) 28%, transparent);
 }
 
 .app {
@@ -26,18 +85,26 @@ textarea:focus-visible {
   flex-direction: column;
   height: 100vh;
   overflow: hidden;
+  position: relative;
 }
 
-/* Header Minimalis 1 Baris */
+.hidden {
+  display: none !important;
+}
+
+/* ============================================================================
+   Topbar Minimalis 1 Baris
+   ============================================================================ */
+
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
-  min-height: 40px;
-  border-bottom: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-sideBar-background);
+  padding: 7px 12px;
+  min-height: 38px;
+  border-bottom: 1px solid var(--ula-hairline);
+  background: var(--ula-bg);
   flex-shrink: 0;
 }
 
@@ -49,27 +116,19 @@ textarea:focus-visible {
 }
 
 .status-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   flex-shrink: 0;
 }
-
-.dot-running {
-  background: #3fb950;
-}
-
-.dot-starting {
-  background: #d29922;
-}
-
-.dot-stopped {
-  background: #f85149;
-}
+.dot-running { background: var(--ula-ok); }
+.dot-starting { background: var(--ula-warn); }
+.dot-stopped { background: var(--ula-err); }
 
 .brand-name {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -77,14 +136,15 @@ textarea:focus-visible {
 
 .index-meta {
   font-size: 11px;
-  color: var(--vscode-descriptionForeground);
+  color: var(--ula-muted);
   white-space: nowrap;
+  opacity: 0.85;
 }
 
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   flex-shrink: 0;
 }
 
@@ -95,23 +155,30 @@ textarea:focus-visible {
   width: 26px;
   height: 26px;
   border: none;
-  border-radius: 5px;
+  border-radius: 7px;
   background: transparent;
-  color: var(--vscode-foreground);
+  color: var(--ula-muted);
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .icon-btn:hover {
-  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+  background: var(--ula-surface-hover);
+  color: var(--ula-fg);
 }
 
 .icon-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: wait;
 }
 
 .icon-btn.syncing svg {
-  animation: spin 1s linear infinite;
+  animation: spin 0.9s linear infinite;
+}
+
+.icon-btn.cache-warn {
+  color: var(--ula-warn);
+  background: color-mix(in srgb, var(--ula-warn) 14%, transparent);
 }
 
 @keyframes spin {
@@ -119,20 +186,41 @@ textarea:focus-visible {
   to { transform: rotate(360deg); }
 }
 
+.pending-queue-btn {
+  position: relative;
+}
+
+.queue-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--ula-warn);
+  color: #111318;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+}
+
 .server-btn {
-  margin-left: 2px;
-  padding: 3px 9px;
+  margin-left: 4px;
+  padding: 3px 10px;
   font-size: 11px;
   font-weight: 500;
-  border-radius: 5px;
-  border: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-editor-background);
-  color: var(--vscode-foreground);
+  border-radius: 999px;
+  border: 1px solid var(--ula-hairline-strong);
+  background: transparent;
+  color: var(--ula-fg);
   cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .server-btn:hover {
-  background: var(--vscode-list-hoverBackground);
+  background: var(--ula-surface-hover);
 }
 
 .server-btn.is-stopped {
@@ -145,24 +233,50 @@ textarea:focus-visible {
   background: var(--vscode-button-hoverBackground);
 }
 
-/* Area Percakapan Lapang */
+/* ============================================================================
+   Area Percakapan — Lapang & Tenang
+   ============================================================================ */
+
 .chat-container {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 16px 14px 12px;
+  padding: 20px 16px 24px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
+  scroll-behavior: smooth;
 }
 
-/* Empty State (Tenang & Fokus) */
+@keyframes msgEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg-user,
+  .msg-assistant,
+  .msg-error {
+    animation: none !important;
+  }
+  .chat-container {
+    scroll-behavior: auto;
+  }
+}
+
+/* Empty State */
 .empty-state {
   margin: auto 0;
-  padding: 8px 2px;
+  padding: 12px 4px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
 }
 
 .empty-head {
@@ -173,170 +287,418 @@ textarea:focus-visible {
 
 .empty-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
+  color: var(--ula-fg);
 }
 
 .empty-subtitle {
   margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--vscode-descriptionForeground);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ula-muted);
 }
 
 .starter-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .starter-item {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  align-items: baseline;
+  gap: 10px;
   width: 100%;
-  padding: 9px 11px;
-  border-radius: 8px;
-  border: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-editor-background);
-  color: var(--vscode-foreground);
+  padding: 10px 12px;
+  border-radius: var(--ula-radius-md);
+  border: 1px solid var(--ula-hairline);
+  background: var(--ula-surface-soft);
+  color: var(--ula-fg);
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.12s ease, background-color 0.12s ease;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .starter-item:hover {
-  border-color: var(--vscode-focusBorder);
-  background: var(--vscode-list-hoverBackground);
+  border-color: var(--ula-hairline-strong);
+  background: var(--ula-surface-pill);
 }
 
 .starter-lang {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--vscode-textLink-foreground);
+  color: var(--ula-code-fg);
+  font-family: var(--ula-font-mono);
+  min-width: 52px;
+  flex-shrink: 0;
 }
 
 .starter-text {
-  font-size: 12.5px;
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ula-fg);
 }
 
-/* Pesan User — Kartu Ringan Seperti Antigravity */
-.msg-user {
-  align-self: stretch;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--vscode-input-background);
-  border: 1px solid var(--vscode-panel-border);
-}
+/* ============================================================================
+   Pesan User — Bubble Ringkas Rata Kanan (Gaya Antigravity)
+   ============================================================================ */
 
-.msg-user-top {
+.msg-user-wrap {
+  align-self: flex-end;
+  max-width: 88%;
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 4px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  animation: msgEnter 0.16s ease-out;
+}
+
+.msg-user-context {
   font-size: 10.5px;
-  color: var(--vscode-descriptionForeground);
+  font-family: var(--ula-font-mono);
+  color: var(--ula-muted);
+  padding: 0 6px;
+  opacity: 0.78;
+}
+
+.msg-user {
+  padding: 9px 14px;
+  border-radius: 16px 16px 5px 16px;
+  background: var(--ula-surface-pill);
+  border: 1px solid var(--ula-hairline);
+  color: var(--ula-fg);
+  max-width: 100%;
 }
 
 .msg-user-body {
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 13.5px;
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-/* Pesan Assistant — Editorial & Lega (Tanpa Kotak Berat) */
+.msg-user-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.msg-user-img {
+  max-width: 150px;
+  max-height: 100px;
+  border-radius: 8px;
+  border: 1px solid var(--ula-hairline-strong);
+  object-fit: cover;
+}
+
+/* ============================================================================
+   Pesan Assistant — Editorial Bersih + Collapsible 1-Baris Meta
+   ============================================================================ */
+
 .msg-assistant {
   align-self: stretch;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 2px 2px 6px;
+  gap: 10px;
+  padding: 0 2px;
+  animation: msgEnter 0.18s ease-out;
 }
 
-.msg-meta-row {
-  display: flex;
+/* Collapsible 1-Line Meta Disclosure (seperti "Worked for 5m ›") */
+.response-meta {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+.response-meta-summary {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--vscode-descriptionForeground);
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--ula-muted);
+  padding: 2px 4px 2px 0;
+  border-radius: 5px;
+  transition: color 0.14s ease;
 }
 
-.msg-role {
-  font-weight: 600;
-  color: var(--vscode-foreground);
+.response-meta-summary::-webkit-details-marker {
+  display: none;
 }
+
+.response-meta-summary:hover {
+  color: var(--ula-fg);
+}
+
+.meta-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--ula-muted);
+}
+
+.meta-status-dot.is-verified { background: var(--ula-ok); }
+.meta-status-dot.is-unverified { background: var(--ula-warn); }
+.meta-status-dot.is-abstained { background: var(--ula-err); }
+
+.meta-chevron {
+  opacity: 0.65;
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+}
+
+.response-meta[open] .meta-chevron {
+  transform: rotate(90deg);
+}
+
+.response-meta-drawer {
+  margin-top: 6px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--ula-hairline);
+  background: var(--ula-surface-soft);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ula-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.meta-kv-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.meta-kv {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.meta-kv strong {
+  color: var(--ula-fg);
+  font-weight: 500;
+}
+
+.meta-sources-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 5px;
+  border-top: 1px solid var(--ula-hairline);
+  font-size: 11px;
+}
+
+/* ============================================================================
+   Tipografi Markdown Editorial
+   ============================================================================ */
 
 .msg-body {
-  font-size: 13px;
-  line-height: 1.58;
+  font-size: 13.5px;
+  line-height: 1.66;
+  color: var(--ula-fg);
   word-break: break-word;
 }
 
-.inline-code-block {
-  margin: 6px 0;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-editor-background);
-  overflow-x: auto;
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.inline-code-block code {
-  background: transparent;
-  padding: 0;
-  border-radius: 0;
-}
-
 .msg-body p {
-  margin: 0 0 8px 0;
+  margin: 0 0 10px 0;
 }
 
 .msg-body p:last-child {
   margin-bottom: 0;
 }
 
-.msg-body ul {
-  margin: 4px 0 8px 18px;
-  padding: 0;
+.msg-body h2,
+.msg-body h3,
+.msg-body h4 {
+  margin: 14px 0 6px 0;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  color: var(--ula-fg);
+  line-height: 1.38;
+}
+
+.msg-body h2 { font-size: 15px; }
+.msg-body h3 { font-size: 14px; }
+.msg-body h4 { font-size: 13.5px; }
+
+.msg-body h2:first-child,
+.msg-body h3:first-child,
+.msg-body h4:first-child {
+  margin-top: 0;
+}
+
+.msg-body strong {
+  font-weight: 600;
+  color: var(--ula-fg);
+}
+
+.msg-body em {
+  font-style: italic;
+  color: color-mix(in srgb, var(--ula-fg) 84%, transparent);
+}
+
+.msg-body p.citation-note {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--ula-muted);
+}
+
+.msg-body ul,
+.msg-body ol {
+  margin: 4px 0 10px 0;
+  padding-left: 20px;
 }
 
 .msg-body li {
-  margin-bottom: 3px;
+  margin-bottom: 5px;
+  line-height: 1.6;
 }
 
+.msg-body li:last-child {
+  margin-bottom: 0;
+}
+
+.msg-body blockquote {
+  margin: 8px 0 10px 0;
+  padding: 6px 12px;
+  border-left: 2px solid var(--ula-hairline-strong);
+  background: var(--ula-surface-soft);
+  border-radius: 0 6px 6px 0;
+  color: var(--ula-muted);
+  font-size: 13px;
+}
+
+.msg-body hr {
+  border: none;
+  border-top: 1px solid var(--ula-hairline);
+  margin: 12px 0;
+}
+
+/* Inline Code — Warna Hangat Lembut Seperti Antigravity */
 .msg-body code {
-  font-family: var(--vscode-editor-font-family, monospace);
-  background: var(--vscode-textCodeBlock-background);
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-size: 0.91em;
+  font-family: var(--ula-font-mono);
+  font-size: 0.88em;
+  color: var(--ula-code-fg);
+  background: var(--ula-code-bg);
+  padding: 1.5px 5.5px;
+  border-radius: 5px;
+  font-weight: 450;
+}
+
+/* Fenced Code Block & Folder Tree di dalam Markdown */
+.md-code-wrap {
+  margin: 8px 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ula-hairline);
+  background: var(--ula-block-bg);
+  overflow: hidden;
+}
+
+.md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--ula-hairline);
+  background: color-mix(in srgb, var(--ula-fg) 3%, transparent);
+  font-size: 11px;
+  color: var(--ula-muted);
+}
+
+.md-code-lang {
+  font-family: var(--ula-font-mono);
+  font-size: 10.5px;
+  text-transform: lowercase;
+  opacity: 0.85;
+}
+
+.inline-code-block {
+  margin: 0;
+  padding: 11px 13px;
+  overflow-x: auto;
+  font-family: var(--ula-font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+  color: var(--ula-fg);
+}
+
+.inline-code-block code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+}
+
+/* Markdown Tables */
+.md-table-wrap {
+  margin: 8px 0 12px;
+  overflow-x: auto;
+  border-radius: 8px;
+  border: 1px solid var(--ula-hairline);
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.md-table th,
+.md-table td {
+  padding: 6px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--ula-hairline);
+}
+
+.md-table th {
+  font-weight: 600;
+  background: var(--ula-surface-soft);
+  color: var(--ula-fg);
+}
+
+.md-table tr:last-child td {
+  border-bottom: none;
 }
 
 /* Pesan Error */
 .msg-error {
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--vscode-inputValidation-errorBackground, rgba(248, 81, 73, 0.12));
-  border: 1px solid var(--vscode-inputValidation-errorBorder, #f85149);
+  padding: 11px 13px;
+  border-radius: var(--ula-radius-md);
+  background: color-mix(in srgb, var(--ula-err) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ula-err) 38%, transparent);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  animation: msgEnter 0.16s ease-out;
 }
 
-/* Blok Kode Modern */
+.msg-role {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ula-err);
+}
+
+/* ============================================================================
+   Blok Kode Standalone & Syntax Highlighting Offline
+   ============================================================================ */
+
 .code-card {
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 8px;
+  border: 1px solid var(--ula-hairline);
+  border-radius: 10px;
   overflow: hidden;
-  background: var(--vscode-textCodeBlock-background, var(--vscode-editor-background));
+  background: var(--ula-block-bg);
 }
 
 .code-toolbar {
@@ -344,15 +706,16 @@ textarea:focus-visible {
   justify-content: space-between;
   align-items: center;
   padding: 5px 10px;
-  background: var(--vscode-editorGroupHeader-tabsBackground, rgba(127, 127, 127, 0.1));
-  border-bottom: 1px solid var(--vscode-panel-border);
+  background: color-mix(in srgb, var(--ula-fg) 3%, transparent);
+  border-bottom: 1px solid var(--ula-hairline);
   gap: 6px;
 }
 
 .code-lang {
+  font-family: var(--ula-font-mono);
   font-size: 11px;
-  font-weight: 600;
-  color: var(--vscode-descriptionForeground);
+  font-weight: 500;
+  color: var(--ula-muted);
 }
 
 .code-actions {
@@ -363,29 +726,29 @@ textarea:focus-visible {
 .code-btn {
   font-size: 11px;
   padding: 2px 7px;
-  border-radius: 4px;
+  border-radius: 5px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--vscode-foreground);
+  color: var(--ula-muted);
   cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .code-btn:hover {
-  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
-  border-color: var(--vscode-panel-border);
+  background: var(--ula-surface-hover);
+  color: var(--ula-fg);
 }
 
 .code-pre {
   margin: 0;
-  padding: 11px 12px;
+  padding: 12px 13px;
   overflow-x: auto;
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--ula-font-mono);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.55;
   white-space: pre;
 }
 
-/* Warna Token Syntax Highlighting Offline */
 .tok-kw { color: #569cd6; font-weight: 600; }
 .tok-type { color: #4ec9b0; }
 .tok-str { color: #ce9178; }
@@ -393,73 +756,352 @@ textarea:focus-visible {
 .tok-cmt { color: #6a9955; font-style: italic; }
 .tok-ann { color: #dcdcaa; }
 
-/* Peringatan Deprecated & Sumber */
-.warning-box {
-  padding: 8px 10px;
-  border-radius: 6px;
-  border-left: 3px solid #d29922;
-  background: rgba(210, 153, 34, 0.12);
-  font-size: 12px;
-  line-height: 1.45;
-}
+body.vscode-light .tok-kw { color: #0000ff; }
+body.vscode-light .tok-type { color: #267f99; }
+body.vscode-light .tok-str { color: #a31515; }
+body.vscode-light .tok-num { color: #098658; }
+body.vscode-light .tok-cmt { color: #008000; }
+body.vscode-light .tok-ann { color: #795e26; }
 
-.sources-box {
-  padding-top: 6px;
-  border-top: 1px solid var(--vscode-panel-border);
-  font-size: 11px;
-  color: var(--vscode-descriptionForeground);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+/* Warning & CTA */
+.warning-box {
+  padding: 8px 11px;
+  border-radius: 8px;
+  border-left: 2.5px solid var(--ula-warn);
+  background: color-mix(in srgb, var(--ula-warn) 10%, transparent);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .action-cta {
   align-self: flex-start;
-  padding: 6px 11px;
-  border: none;
-  border-radius: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--ula-hairline-strong);
+  border-radius: 8px;
   font-size: 12px;
   font-weight: 500;
-  background: var(--vscode-button-background);
-  color: var(--vscode-button-foreground);
+  background: var(--ula-surface-pill);
+  color: var(--ula-fg);
   cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .action-cta:hover {
-  background: var(--vscode-button-hoverBackground);
+  background: var(--ula-surface-hover);
+  border-color: var(--vscode-focusBorder, var(--ula-accent));
 }
 
-/* Loading */
+/* ============================================================================
+   Feedback & Action Bar Halus Tanpa Kotak Kaku
+   ============================================================================ */
+
+.feedback-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 2px;
+  opacity: 0.72;
+  transition: opacity 0.16s ease;
+}
+
+.msg-assistant:hover .feedback-bar,
+.feedback-bar:focus-within {
+  opacity: 1;
+}
+
+.fb-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: var(--ula-muted);
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.fb-icon-btn:hover {
+  background: var(--ula-surface-hover);
+  color: var(--ula-fg);
+}
+
+.fb-icon-btn.is-active {
+  color: var(--ula-ok);
+  background: color-mix(in srgb, var(--ula-ok) 12%, transparent);
+}
+
+.fb-icon-btn.is-down {
+  color: var(--ula-err);
+  background: color-mix(in srgb, var(--ula-err) 12%, transparent);
+}
+
+.fb-status {
+  font-size: 11px;
+  color: var(--ula-muted);
+  margin-left: 6px;
+}
+
+/* ============================================================================
+   Loading Indicator Minimalis
+   ============================================================================ */
+
 .loading-bar {
-  padding: 6px 14px;
-  font-size: 11.5px;
-  color: var(--vscode-descriptionForeground);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  font-size: 12px;
+  color: var(--ula-muted);
   flex-shrink: 0;
 }
 
-.hidden {
-  display: none !important;
+.loading-dots {
+  display: inline-flex;
+  gap: 3px;
 }
 
-/* Floating Composer Mengambang (Gaya Antigravity) */
+.loading-dots span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ula-muted);
+  animation: dotPulse 1.2s infinite ease-in-out;
+}
+.loading-dots span:nth-child(2) { animation-delay: 0.18s; }
+.loading-dots span:nth-child(3) { animation-delay: 0.36s; }
+
+@keyframes dotPulse {
+  0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+  40% { opacity: 0.95; transform: scale(1.1); }
+}
+
+/* ============================================================================
+   Floating Composer + Tombol Scroll-to-Bottom (Gaya Antigravity)
+   ============================================================================ */
+
 .composer-wrap {
   position: relative;
-  padding: 8px 12px 12px;
-  background: var(--vscode-sideBar-background);
+  padding: 6px 12px 12px;
+  background: var(--ula-bg);
   flex-shrink: 0;
 }
 
-/* Popover @ Mention Autocomplete */
+.composer-wrap::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 22px;
+  background: linear-gradient(to bottom, transparent, var(--ula-bg));
+  pointer-events: none;
+}
+
+.scroll-bottom-btn {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--ula-hairline-strong);
+  background: var(--ula-surface-pill);
+  color: var(--ula-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  z-index: 20;
+  transition: background-color 0.14s ease, transform 0.14s ease;
+}
+
+.scroll-bottom-btn:hover {
+  background: var(--ula-surface-hover);
+  transform: translateX(-50%) translateY(1px);
+}
+
+.composer-box {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--ula-radius-lg);
+  background: var(--ula-surface-soft);
+  border: 1px solid var(--ula-hairline-strong);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.composer-box:focus-within {
+  border-color: color-mix(in srgb, var(--vscode-focusBorder, var(--ula-accent)) 65%, var(--ula-hairline-strong));
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.22);
+}
+
+.composer-box textarea {
+  width: 100%;
+  min-height: 40px;
+  max-height: 150px;
+  padding: 11px 14px 4px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--ula-fg);
+  font-family: var(--ula-font-sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.composer-box textarea::placeholder {
+  color: var(--ula-muted);
+  opacity: 0.75;
+}
+
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px 8px 8px;
+}
+
+.composer-left,
+.composer-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.composer-plus-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--ula-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.composer-plus-btn:hover,
+.composer-plus-btn[aria-expanded='true'] {
+  color: var(--ula-fg);
+  background: var(--ula-surface-hover);
+}
+
+.composer-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 7px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--ula-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.composer-selector:hover {
+  background: var(--ula-surface-hover);
+  color: var(--ula-fg);
+}
+
+.composer-selector.flag-auto { color: #2dd4bf; }
+.composer-selector.flag-ollama { color: #6aa6f8; }
+.composer-selector.flag-external { color: #bc8cff; }
+.composer-selector.flag-compare { color: var(--ula-warn); }
+.composer-selector.flag-model {
+  font-family: var(--ula-font-mono);
+  font-size: 11px;
+}
+
+.selector-chevron {
+  opacity: 0.65;
+}
+
+.composer-subtle-btn {
+  padding: 3px 7px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--ula-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  max-width: 120px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.composer-subtle-btn:hover {
+  background: var(--ula-surface-hover);
+  color: var(--ula-fg);
+}
+
+.composer-subtle-btn.flag-online {
+  color: var(--ula-ok);
+  background: color-mix(in srgb, var(--ula-ok) 12%, transparent);
+}
+
+/* Tombol Kirim Bulat Elegan */
+.send-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ula-fg) 14%, transparent);
+  color: var(--ula-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.send-btn.is-ready {
+  background: var(--vscode-button-background, var(--ula-accent));
+  color: var(--vscode-button-foreground, #ffffff);
+}
+
+.send-btn:hover {
+  background: var(--vscode-button-hoverBackground, var(--ula-accent));
+  color: var(--vscode-button-foreground, #ffffff);
+}
+
+.send-btn:active {
+  transform: scale(0.95);
+}
+
+/* ============================================================================
+   Popovers (@ Mention & Add Context), Attachments, & Drag-Drop Overlay
+   ============================================================================ */
+
 .mention-popup {
   position: absolute;
   left: 12px;
   right: 12px;
-  bottom: calc(100% - 4px);
+  bottom: calc(100% + 4px);
   z-index: 30;
-  border-radius: 9px;
-  border: 1px solid var(--vscode-focusBorder, var(--vscode-panel-border));
-  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  border-radius: var(--ula-radius-md);
+  border: 1px solid var(--ula-hairline-strong);
+  background: var(--vscode-editorWidget-background, var(--ula-bg));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -467,10 +1109,10 @@ textarea:focus-visible {
 
 .mention-header {
   padding: 6px 10px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--vscode-descriptionForeground);
-  border-bottom: 1px solid var(--vscode-panel-border);
+  color: var(--ula-muted);
+  border-bottom: 1px solid var(--ula-hairline);
 }
 
 .mention-list {
@@ -490,9 +1132,9 @@ textarea:focus-visible {
   width: 100%;
   padding: 6px 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
-  color: var(--vscode-foreground);
+  color: var(--ula-fg);
   font-size: 12px;
   cursor: pointer;
   text-align: left;
@@ -500,8 +1142,8 @@ textarea:focus-visible {
 
 .mention-item:hover,
 .mention-item.is-active {
-  background: var(--vscode-list-activeSelectionBackground, var(--vscode-list-hoverBackground));
-  color: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground));
+  background: var(--vscode-list-activeSelectionBackground, var(--ula-surface-hover));
+  color: var(--vscode-list-activeSelectionForeground, var(--ula-fg));
 }
 
 .mention-main {
@@ -513,13 +1155,13 @@ textarea:focus-visible {
 }
 
 .mention-name {
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 
 .mention-path {
   font-size: 11px;
-  opacity: 0.72;
+  opacity: 0.68;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -529,50 +1171,124 @@ textarea:focus-visible {
   font-size: 10px;
   padding: 1px 5px;
   border-radius: 4px;
-  background: var(--vscode-badge-background);
-  color: var(--vscode-badge-foreground);
+  background: var(--ula-surface-pill);
+  color: var(--ula-muted);
   flex-shrink: 0;
 }
 
 .mention-empty {
   padding: 10px;
-  font-size: 11.5px;
-  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+  color: var(--ula-muted);
   text-align: center;
 }
 
-/* Strip File Terlampir di Atas Textarea */
+.context-menu {
+  position: absolute;
+  left: 12px;
+  bottom: calc(100% + 4px);
+  width: min(270px, calc(100% - 24px));
+  padding: 6px;
+  border-radius: var(--ula-radius-md);
+  border: 1px solid var(--ula-hairline-strong);
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background, var(--ula-bg)));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.context-menu-header {
+  padding: 4px 8px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ula-muted);
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ula-fg);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.1s ease;
+}
+
+.context-menu-item:hover {
+  background: var(--ula-surface-hover);
+}
+
+.context-menu-icon {
+  flex-shrink: 0;
+  color: var(--ula-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+}
+
+.context-menu-at {
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.context-menu-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.context-menu-text strong {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.context-menu-text small {
+  font-size: 11px;
+  color: var(--ula-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Strip Lampiran di Atas Textarea */
 .attached-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  padding: 8px 10px 2px;
+  gap: 6px;
+  padding: 10px 12px 2px;
 }
 
-.attached-chip {
+.attached-chip,
+.attached-snippet-chip,
+.attached-img-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 6px 2px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--vscode-focusBorder, var(--vscode-panel-border));
-  background: var(--vscode-editor-background);
-  color: var(--vscode-foreground);
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-size: 11px;
+  gap: 6px;
+  padding: 3px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--ula-hairline-strong);
+  background: var(--ula-surface-pill);
+  color: var(--ula-fg);
+  font-size: 11.5px;
+}
+
+.attached-chip,
+.attached-snippet-chip {
+  font-family: var(--ula-font-mono);
 }
 
 .attached-snippet-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 6px 3px 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(88, 166, 255, 0.45);
-  background: rgba(56, 139, 253, 0.1);
-  color: var(--vscode-foreground);
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-size: 11.5px;
+  border-color: color-mix(in srgb, var(--ula-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--ula-accent) 10%, transparent);
 }
 
 .snippet-lang-badge {
@@ -580,9 +1296,8 @@ textarea:focus-visible {
   font-weight: 700;
   padding: 1px 4px;
   border-radius: 3px;
-  background: rgba(56, 139, 253, 0.22);
-  color: #58a6ff;
-  text-transform: uppercase;
+  background: color-mix(in srgb, var(--ula-accent) 20%, transparent);
+  color: var(--ula-accent);
 }
 
 .snippet-jump-btn {
@@ -598,22 +1313,41 @@ textarea:focus-visible {
 }
 
 .snippet-fname {
-  color: var(--vscode-textLink-foreground, #58a6ff);
+  color: var(--ula-accent);
   font-weight: 600;
 }
 
 .snippet-lines {
-  color: var(--vscode-descriptionForeground);
+  color: var(--ula-muted);
 }
 
 .snippet-jump-btn:hover .snippet-fname {
   text-decoration: underline;
 }
 
+.attached-img-chip {
+  padding: 3px 7px 3px 4px;
+  max-width: 190px;
+}
+
+.attached-img-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.attached-img-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .attached-remove {
   border: none;
   background: transparent;
-  color: var(--vscode-descriptionForeground);
+  color: var(--ula-muted);
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
@@ -621,21 +1355,15 @@ textarea:focus-visible {
 }
 
 .attached-remove:hover {
-  color: var(--vscode-foreground);
+  color: var(--ula-fg);
 }
 
-.composer-at-btn {
-  font-weight: 700;
-  padding: 3px 7px;
-}
-
-/* Overlay Drag & Drop File */
 .drop-overlay {
   position: fixed;
-  inset: 8px;
+  inset: 10px;
   z-index: 50;
-  border-radius: 10px;
-  border: 2px dashed var(--vscode-focusBorder);
+  border-radius: var(--ula-radius-lg);
+  border: 1.5px dashed var(--ula-accent);
   background: rgba(15, 23, 42, 0.72);
   display: flex;
   align-items: center;
@@ -645,129 +1373,39 @@ textarea:focus-visible {
 
 .drop-box {
   padding: 14px 18px;
-  border-radius: 8px;
-  background: var(--vscode-editor-background);
-  border: 1px solid var(--vscode-panel-border);
+  border-radius: var(--ula-radius-md);
+  background: var(--ula-bg);
+  border: 1px solid var(--ula-hairline-strong);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
   text-align: center;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .drop-box span {
   font-size: 11px;
-  color: var(--vscode-descriptionForeground);
+  color: var(--ula-muted);
 }
 
-.composer-box {
-  display: flex;
-  flex-direction: column;
-  border-radius: 10px;
-  background: var(--vscode-input-background);
-  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
-  transition: border-color 0.12s ease;
-}
-
-.composer-box:focus-within {
-  border-color: var(--vscode-focusBorder);
-}
-
-.composer-box textarea {
-  width: 100%;
-  min-height: 44px;
-  max-height: 140px;
-  padding: 10px 12px 4px;
-  border: none;
-  outline: none;
-  resize: none;
-  background: transparent;
-  color: var(--vscode-input-foreground);
-  font-family: var(--vscode-font-family);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.composer-box textarea::placeholder {
-  color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground));
-}
-
-.composer-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 6px 8px 8px 10px;
-}
-
-.composer-left,
-.composer-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.composer-pill {
-  padding: 3px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--vscode-panel-border);
-  background: transparent;
-  color: var(--vscode-descriptionForeground);
-  font-size: 11px;
-  cursor: pointer;
-  max-width: 150px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.composer-pill:hover {
-  color: var(--vscode-foreground);
-  background: var(--vscode-list-hoverBackground);
-}
-
-.offline-label {
-  font-size: 10.5px;
-  color: var(--vscode-descriptionForeground);
-}
-
-.send-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: 7px;
-  background: var(--vscode-button-background);
-  color: var(--vscode-button-foreground);
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.send-btn:hover {
-  background: var(--vscode-button-hoverBackground);
-}
-
-/* =====================================================================
-   Antigravity IDE Style: File Change Card, Inline Diff, & Pending Bar
-   ===================================================================== */
+/* ============================================================================
+   Kartu Review Perubahan File (Diff + Accept/Reject) & Pending Bar
+   ============================================================================ */
 
 .change-card {
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 8px;
+  border: 1px solid var(--ula-hairline-strong);
+  border-radius: var(--ula-radius-md);
   overflow: hidden;
-  background: var(--vscode-editor-background);
+  background: var(--ula-block-bg);
 }
 
 .change-card.status-accepted {
-  border-color: rgba(63, 185, 80, 0.45);
+  border-color: color-mix(in srgb, var(--ula-ok) 45%, transparent);
 }
 
 .change-card.status-rejected {
-  opacity: 0.72;
+  opacity: 0.68;
 }
 
 .change-header {
@@ -776,8 +1414,8 @@ textarea:focus-visible {
   justify-content: space-between;
   gap: 8px;
   padding: 7px 10px;
-  background: var(--vscode-editorGroupHeader-tabsBackground, rgba(127, 127, 127, 0.1));
-  border-bottom: 1px solid var(--vscode-panel-border);
+  background: var(--ula-surface-soft);
+  border-bottom: 1px solid var(--ula-hairline);
   flex-wrap: wrap;
 }
 
@@ -799,23 +1437,23 @@ textarea:focus-visible {
 }
 
 .badge-create {
-  background: rgba(63, 185, 80, 0.2);
-  color: #3fb950;
+  background: color-mix(in srgb, var(--ula-ok) 18%, transparent);
+  color: var(--ula-ok);
 }
 
 .badge-modify {
-  background: rgba(210, 153, 34, 0.22);
-  color: #d29922;
+  background: color-mix(in srgb, var(--ula-warn) 20%, transparent);
+  color: var(--ula-warn);
 }
 
 .change-path-btn {
   border: none;
   background: transparent;
   padding: 0;
-  color: var(--vscode-foreground);
-  font-family: var(--vscode-editor-font-family, monospace);
+  color: var(--ula-fg);
+  font-family: var(--ula-font-mono);
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   text-align: left;
   overflow: hidden;
@@ -825,26 +1463,21 @@ textarea:focus-visible {
 
 .change-path-btn:hover {
   text-decoration: underline;
-  color: var(--vscode-textLink-foreground);
+  color: var(--ula-accent);
 }
 
 .diff-stats {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--ula-font-mono);
   font-size: 11px;
   font-weight: 600;
   flex-shrink: 0;
 }
 
-.stat-add {
-  color: #3fb950;
-}
-
-.stat-del {
-  color: #f85149;
-}
+.stat-add { color: var(--ula-ok); }
+.stat-del { color: var(--ula-err); }
 
 .change-tools {
   display: flex;
@@ -853,112 +1486,22 @@ textarea:focus-visible {
   flex-shrink: 0;
 }
 
-.change-note {
-  padding: 4px 10px;
-  font-size: 11px;
-  color: var(--vscode-descriptionForeground);
-  border-bottom: 1px solid var(--vscode-panel-border);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-
-.diff-toggle-btn {
-  border: none;
-  background: transparent;
-  color: var(--vscode-textLink-foreground);
-  font-size: 11px;
-  cursor: pointer;
-  padding: 0;
-}
-
-.diff-toggle-btn:hover {
-  text-decoration: underline;
-}
-
-.diff-body {
-  max-height: 260px;
-  overflow: auto;
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-size: 11.5px;
-  line-height: 1.45;
-  background: var(--vscode-textCodeBlock-background, var(--vscode-editor-background));
-}
-
-.diff-line {
-  display: flex;
-  white-space: pre;
-  padding: 0 8px;
-  min-width: max-content;
-}
-
-.diff-line-add {
-  background: rgba(46, 160, 67, 0.16);
-}
-
-.diff-line-del {
-  background: rgba(248, 81, 73, 0.18);
-}
-
-.diff-ln {
-  width: 30px;
-  flex-shrink: 0;
-  text-align: right;
-  padding-right: 8px;
-  color: var(--vscode-editorLineNumber-foreground, var(--vscode-descriptionForeground));
-  user-select: none;
-  font-size: 10.5px;
-}
-
-.diff-sign {
-  width: 14px;
-  flex-shrink: 0;
-  font-weight: 700;
-  user-select: none;
-}
-
-.diff-line-add .diff-sign {
-  color: #3fb950;
-}
-
-.diff-line-del .diff-sign {
-  color: #f85149;
-}
-
-.diff-text {
-  flex: 1;
-}
-
-.diff-truncated {
-  padding: 5px 10px;
-  font-size: 11px;
-  color: var(--vscode-descriptionForeground);
-  border-top: 1px dashed var(--vscode-panel-border);
-}
-
 .change-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 7px 10px;
-  border-top: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-sideBar-background);
+  background: var(--ula-bg);
 }
 
 .change-status-label {
   font-size: 11.5px;
-  font-weight: 600;
+  color: var(--ula-muted);
 }
 
-.change-status-accepted {
-  color: #3fb950;
-}
-
-.change-status-rejected {
-  color: var(--vscode-descriptionForeground);
-}
+.change-status-accepted { color: var(--ula-ok); font-weight: 500; }
+.change-status-rejected { color: var(--ula-muted); }
 
 .change-decision-btns {
   display: flex;
@@ -968,22 +1511,22 @@ textarea:focus-visible {
 
 .btn-reject {
   padding: 4px 10px;
-  border-radius: 5px;
-  border: 1px solid var(--vscode-panel-border);
+  border-radius: 6px;
+  border: 1px solid var(--ula-hairline-strong);
   background: transparent;
-  color: var(--vscode-foreground);
+  color: var(--ula-fg);
   font-size: 11.5px;
   cursor: pointer;
 }
 
 .btn-reject:hover {
-  background: rgba(248, 81, 73, 0.14);
-  border-color: rgba(248, 81, 73, 0.5);
+  background: color-mix(in srgb, var(--ula-err) 14%, transparent);
+  border-color: color-mix(in srgb, var(--ula-err) 50%, transparent);
 }
 
 .btn-accept {
   padding: 4px 12px;
-  border-radius: 5px;
+  border-radius: 6px;
   border: none;
   background: #238636;
   color: #ffffff;
@@ -996,13 +1539,12 @@ textarea:focus-visible {
   background: #2ea043;
 }
 
-/* Sticky Pending Changes Bar di Atas Composer */
 .pending-bar {
-  margin: 0 12px;
+  margin: 0 12px 6px;
   padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-editor-background);
+  border-radius: var(--ula-radius-md);
+  border: 1px solid var(--ula-hairline-strong);
+  background: var(--ula-surface-soft);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1028,16 +1570,16 @@ textarea:focus-visible {
 
 .pending-btn {
   padding: 3px 8px;
-  border-radius: 5px;
-  border: 1px solid var(--vscode-panel-border);
+  border-radius: 6px;
+  border: 1px solid var(--ula-hairline-strong);
   background: transparent;
-  color: var(--vscode-foreground);
+  color: var(--ula-fg);
   font-size: 11px;
   cursor: pointer;
 }
 
 .pending-btn:hover {
-  background: var(--vscode-list-hoverBackground);
+  background: var(--ula-surface-hover);
 }
 
 .pending-btn-accept {
@@ -1062,359 +1604,82 @@ textarea:focus-visible {
   align-items: center;
   gap: 5px;
   padding: 2px 7px;
-  border-radius: 5px;
-  border: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-sideBar-background);
-  color: var(--vscode-foreground);
-  font-family: var(--vscode-editor-font-family, monospace);
+  border-radius: 6px;
+  border: 1px solid var(--ula-hairline);
+  background: var(--ula-bg);
+  color: var(--ula-fg);
+  font-family: var(--ula-font-mono);
   font-size: 11px;
   cursor: pointer;
 }
 
 .pending-chip:hover {
-  border-color: var(--vscode-focusBorder);
+  border-color: var(--ula-hairline-strong);
 }
 
-/* Brain Cache Warning Indicator & Thumbnail Gambar */
-.icon-btn.cache-warn {
-  color: #d29922;
-  background: rgba(210, 153, 34, 0.16);
-}
-
-.composer-img-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 6px;
-}
-
-.attached-img-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 6px 3px 4px;
-  border-radius: 7px;
-  border: 1px solid var(--vscode-focusBorder, var(--vscode-panel-border));
-  background: var(--vscode-editor-background);
-  color: var(--vscode-foreground);
-  font-size: 11px;
-  max-width: 190px;
-}
-
-.attached-img-thumb {
-  width: 28px;
-  height: 28px;
-  border-radius: 4px;
-  object-fit: cover;
-  border: 1px solid var(--vscode-panel-border);
-  flex-shrink: 0;
-}
-
-.attached-img-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.msg-user-images {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.msg-user-img {
-  max-width: 150px;
-  max-height: 100px;
-  border-radius: 6px;
-  border: 1px solid var(--vscode-panel-border);
-  object-fit: cover;
-}
-
-/* Feature Flag Pills & Side-by-Side Compare View */
-.flag-pill {
-  padding: 2px 7px;
-  border-radius: 5px;
-  border: 1px solid var(--vscode-panel-border);
-  background: transparent;
-  color: var(--vscode-descriptionForeground);
-  font-size: 10.5px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.flag-pill:hover {
-  border-color: var(--vscode-focusBorder);
-  color: var(--vscode-foreground);
-}
-
-.flag-online {
-  border-color: rgba(63, 185, 80, 0.55);
-  background: rgba(63, 185, 80, 0.14);
-  color: #3fb950;
-}
-
-.flag-ollama {
-  border-color: rgba(56, 139, 253, 0.55);
-  background: rgba(56, 139, 253, 0.14);
-  color: #58a6ff;
-}
-
-.flag-compare {
-  border-color: rgba(210, 153, 34, 0.6);
-  background: rgba(210, 153, 34, 0.16);
-  color: #d29922;
-}
-
-.response-flag-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  align-items: center;
-}
-
-.resp-flag-tag {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-editor-background);
-  color: var(--vscode-descriptionForeground);
-}
-
-.resp-flag-tag.tag-option1 {
-  border-color: rgba(63, 185, 80, 0.45);
-  color: #3fb950;
-}
-
-.resp-flag-tag.tag-option2 {
-  border-color: rgba(56, 139, 253, 0.45);
-  color: #58a6ff;
-}
-
-.resp-flag-tag.tag-compare {
-  border-color: rgba(210, 153, 34, 0.5);
-  color: #d29922;
-}
-
-.compare-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.compare-panel {
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--vscode-editor-background);
-}
-
-.compare-panel-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  background: var(--vscode-editorGroupHeader-tabsBackground, rgba(127, 127, 127, 0.1));
-  border-bottom: 1px solid var(--vscode-panel-border);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.compare-latency {
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-size: 10.5px;
-  color: var(--vscode-descriptionForeground);
-}
-
-.compare-panel-body {
-  padding: 9px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.flag-pill.flag-model {
-  border-color: rgba(139, 148, 158, 0.45);
-  background: var(--vscode-editor-background);
-  color: var(--vscode-foreground);
-  font-family: var(--vscode-editor-font-family, monospace);
-}
-
-.flag-pill.flag-model:hover {
-  border-color: var(--vscode-focusBorder);
-  color: #58a6ff;
-}
-
-/* =====================================================================
-   Antigravity Style: Tombol + & Popover "Add Context" (Files / Mention / Folder)
-   ===================================================================== */
-
-.composer-plus-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-radius: 6px;
-  border: 1px solid var(--vscode-panel-border);
-  background: transparent;
-  color: var(--vscode-descriptionForeground);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
-}
-
-.composer-plus-btn:hover,
-.composer-plus-btn[aria-expanded='true'] {
-  color: var(--vscode-foreground);
-  background: var(--vscode-list-hoverBackground);
-  border-color: var(--vscode-focusBorder);
-}
-
-.context-menu {
-  position: absolute;
-  left: 12px;
-  bottom: calc(100% + 4px);
-  width: min(270px, calc(100% - 24px));
-  padding: 6px;
-  border-radius: 10px;
-  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border));
-  background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.context-menu-header {
-  padding: 4px 8px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--vscode-descriptionForeground);
-}
-
-.context-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 7px 8px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--vscode-menu-foreground, var(--vscode-foreground));
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.1s ease;
-}
-
-.context-menu-item:hover {
-  background: var(--vscode-list-hoverBackground);
-}
-
-.context-menu-icon {
-  flex-shrink: 0;
-  color: var(--vscode-descriptionForeground);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-}
-
-.context-menu-at {
-  font-weight: 700;
-  font-size: 13px;
-}
-
-.context-menu-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  line-height: 1.25;
-}
-
-.context-menu-text strong {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--vscode-foreground);
-}
-
-.context-menu-text small {
-  font-size: 10.5px;
-  color: var(--vscode-descriptionForeground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* =====================================================================
-   Antigravity Style: Link Eksternal & Kartu Referensi Web (Scraping)
-   ===================================================================== */
+/* ============================================================================
+   Web References, Agent Steps, Browser Recording, & Compare Panels
+   ============================================================================ */
 
 .ext-link {
-  color: var(--vscode-textLink-foreground, #58a6ff);
+  color: var(--ula-accent);
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
 }
 
-.ext-link:hover {
-  color: var(--vscode-textLink-activeForeground, #79c0ff);
-}
-
-.web-refs-box {
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 8px;
-  background: var(--vscode-editor-background);
+.web-refs-box,
+.agent-steps-box,
+.recording-card,
+.compare-panel {
+  border: 1px solid var(--ula-hairline);
+  border-radius: var(--ula-radius-md);
+  background: var(--ula-surface-soft);
   overflow: hidden;
 }
 
-.web-refs-summary {
-  padding: 6px 10px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--vscode-descriptionForeground);
+.web-refs-summary,
+.agent-steps-summary {
+  padding: 7px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ula-muted);
   cursor: pointer;
   user-select: none;
-  background: var(--vscode-editorGroupHeader-tabsBackground, rgba(127, 127, 127, 0.08));
 }
 
-.web-refs-summary:hover {
-  color: var(--vscode-foreground);
+.web-refs-summary:hover,
+.agent-steps-summary:hover {
+  color: var(--ula-fg);
 }
 
-.web-refs-list {
+.web-refs-list,
+.agent-steps-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px;
-  border-top: 1px solid var(--vscode-panel-border);
+  padding: 8px 10px;
+  border-top: 1px solid var(--ula-hairline);
 }
 
 .web-ref-card {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   width: 100%;
   padding: 7px 9px;
-  border-radius: 7px;
-  border: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-sideBar-background, transparent);
-  color: var(--vscode-foreground);
+  border-radius: 8px;
+  border: 1px solid var(--ula-hairline);
+  background: var(--ula-bg);
+  color: var(--ula-fg);
   text-align: left;
   cursor: pointer;
   transition: border-color 0.12s ease, background-color 0.12s ease;
 }
 
 .web-ref-card:hover {
-  border-color: var(--vscode-focusBorder);
-  background: var(--vscode-list-hoverBackground);
+  border-color: var(--ula-hairline-strong);
+  background: var(--ula-surface-hover);
 }
 
 .web-ref-top {
@@ -1425,13 +1690,13 @@ textarea:focus-visible {
 }
 
 .web-ref-idx {
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-weight: 700;
-  color: var(--vscode-textLink-foreground, #58a6ff);
+  font-family: var(--ula-font-mono);
+  font-weight: 600;
+  color: var(--ula-accent);
 }
 
 .web-ref-domain {
-  color: var(--vscode-descriptionForeground);
+  color: var(--ula-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1443,68 +1708,25 @@ textarea:focus-visible {
   border-radius: 4px;
   font-size: 9.5px;
   font-weight: 600;
-  background: rgba(63, 185, 80, 0.18);
-  color: #3fb950;
+  background: color-mix(in srgb, var(--ula-ok) 16%, transparent);
+  color: var(--ula-ok);
 }
 
 .web-ref-title {
   font-size: 12px;
-  font-weight: 600;
-  color: var(--vscode-textLink-foreground, #58a6ff);
-  line-height: 1.3;
+  font-weight: 500;
+  color: var(--ula-accent);
+  line-height: 1.35;
 }
 
 .web-ref-snippet {
   font-size: 11px;
   line-height: 1.4;
-  color: var(--vscode-descriptionForeground);
+  color: var(--ula-muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-/* =====================================================================
-   Antigravity Style: Agent Steps Timeline, Browser Recording Card, & Opsi 3 Flag
-   ===================================================================== */
-
-.flag-auto,
-.resp-flag-tag.tag-auto {
-  border-color: rgba(45, 212, 191, 0.6);
-  background: rgba(45, 212, 191, 0.14);
-  color: #2dd4bf;
-}
-
-.flag-external,
-.resp-flag-tag.tag-external {
-  border-color: rgba(163, 113, 247, 0.6);
-  background: rgba(163, 113, 247, 0.14);
-  color: #bc8cff;
-}
-
-.agent-steps-box {
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 8px;
-  background: var(--vscode-editor-background);
-  overflow: hidden;
-}
-
-.agent-steps-summary {
-  padding: 6px 10px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--vscode-foreground);
-  cursor: pointer;
-  user-select: none;
-  background: var(--vscode-editorGroupHeader-tabsBackground, rgba(127, 127, 127, 0.08));
-}
-
-.agent-steps-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  border-top: 1px solid var(--vscode-panel-border);
 }
 
 .agent-step-row {
@@ -1514,59 +1736,35 @@ textarea:focus-visible {
 }
 
 .step-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  margin-top: 5px;
+  margin-top: 6px;
   flex-shrink: 0;
 }
+.step-dot-ok { background: var(--ula-ok); }
+.step-dot-warn { background: var(--ula-warn); }
+.step-dot-err { background: var(--ula-err); }
 
-.step-dot-ok {
-  background: #3fb950;
-}
-
-.step-dot-warn {
-  background: #d29922;
-}
-
-.step-dot-err {
-  background: #f85149;
-}
-
-.step-body {
-  flex: 1;
-  min-width: 0;
-}
-
+.step-body { flex: 1; min-width: 0; }
 .step-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
-
 .step-ms {
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-size: 10px;
-  color: var(--vscode-descriptionForeground);
+  font-family: var(--ula-font-mono);
+  font-size: 10.5px;
+  color: var(--ula-muted);
   flex-shrink: 0;
 }
-
 .step-detail {
-  font-size: 10.5px;
-  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+  color: var(--ula-muted);
   margin-top: 1px;
   word-break: break-word;
-}
-
-.recording-card {
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--vscode-editor-background);
-  display: flex;
-  flex-direction: column;
 }
 
 .recording-head {
@@ -1576,14 +1774,12 @@ textarea:focus-visible {
   align-items: center;
   gap: 6px;
   padding: 7px 10px;
-  background: var(--vscode-editorGroupHeader-tabsBackground, rgba(127, 127, 127, 0.1));
-  border-bottom: 1px solid var(--vscode-panel-border);
+  border-bottom: 1px solid var(--ula-hairline);
 }
 
 .recording-title {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--vscode-foreground);
 }
 
 .recording-pills {
@@ -1594,22 +1790,15 @@ textarea:focus-visible {
 
 .rec-pill {
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 500;
   padding: 1px 6px;
   border-radius: 4px;
-  border: 1px solid var(--vscode-panel-border);
-  color: var(--vscode-descriptionForeground);
+  background: var(--ula-surface-pill);
+  color: var(--ula-muted);
 }
 
-.rec-pill-ok {
-  border-color: rgba(63, 185, 80, 0.45);
-  color: #3fb950;
-}
-
-.rec-pill-err {
-  border-color: rgba(248, 81, 73, 0.5);
-  color: #f85149;
-}
+.rec-pill-ok { color: var(--ula-ok); }
+.rec-pill-err { color: var(--ula-err); }
 
 .recording-shot {
   width: 100%;
@@ -1617,7 +1806,7 @@ textarea:focus-visible {
   object-fit: cover;
   object-position: top;
   display: block;
-  border-bottom: 1px solid var(--vscode-panel-border);
+  border-bottom: 1px solid var(--ula-hairline);
 }
 
 .recording-actions {
@@ -1627,90 +1816,44 @@ textarea:focus-visible {
   padding: 7px 10px;
 }
 
-/* =====================================================================
-   Accuracy Engine: Verified/Unverified/Abstained Badges & Per-Answer Feedback Bar
-   ===================================================================== */
-
-.pending-queue-btn {
-  position: relative;
-}
-
-.queue-badge {
-  position: absolute;
-  top: -2px;
-  right: -3px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 999px;
-  background: #d29922;
-  color: #0f172a;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 14px;
-  text-align: center;
-}
-
-.resp-flag-tag.tag-verified {
-  border-color: rgba(63, 185, 80, 0.55);
-  background: rgba(63, 185, 80, 0.14);
-  color: #3fb950;
-}
-
-.resp-flag-tag.tag-unverified {
-  border-color: rgba(210, 153, 34, 0.55);
-  background: rgba(210, 153, 34, 0.14);
-  color: #d29922;
-}
-
-.resp-flag-tag.tag-abstained {
-  border-color: rgba(248, 81, 73, 0.45);
-  background: rgba(248, 81, 73, 0.12);
-  color: #f85149;
-}
-
-.feedback-bar {
+.compare-stack {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.compare-panel-head {
+  display: flex;
+  justify-content: space-between;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 6px;
-  padding-top: 5px;
-  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--ula-hairline);
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
-.fb-btn {
-  border: 1px solid var(--vscode-panel-border);
-  background: transparent;
-  color: var(--vscode-descriptionForeground);
-  border-radius: 5px;
-  padding: 2px 7px;
+.compare-latency {
+  font-family: var(--ula-font-mono);
+  font-size: 11px;
+  color: var(--ula-muted);
+}
+
+.compare-panel-body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.resp-flag-tag {
   font-size: 10.5px;
-  cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--ula-surface-pill);
+  color: var(--ula-muted);
 }
-
-.fb-btn:hover {
-  background: var(--vscode-list-hoverBackground);
-  color: var(--vscode-foreground);
-  border-color: var(--vscode-focusBorder);
-}
-
-.fb-btn.is-active {
-  border-color: rgba(63, 185, 80, 0.6);
-  background: rgba(63, 185, 80, 0.16);
-  color: #3fb950;
-}
-
-.fb-btn.is-down {
-  border-color: rgba(248, 81, 73, 0.6);
-  background: rgba(248, 81, 73, 0.14);
-  color: #f85149;
-}
-
-.fb-status {
-  font-size: 10px;
-  color: var(--vscode-descriptionForeground);
-  margin-left: 4px;
-}
-
+.resp-flag-tag.tag-option1 { color: var(--ula-ok); }
+.resp-flag-tag.tag-option2 { color: #6aa6f8; }
+.resp-flag-tag.tag-compare { color: var(--ula-warn); }

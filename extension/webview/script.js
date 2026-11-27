@@ -41,6 +41,39 @@
   const btnAddContext = document.getElementById('btnAddContext');
   const attachedStrip = document.getElementById('attachedStrip');
   const dropOverlay = document.getElementById('dropOverlay');
+  const btnScrollBottom = document.getElementById('btnScrollBottom');
+
+  function setSelectorLabel(btn, text) {
+    if (!btn) {
+      return;
+    }
+    const lbl = btn.querySelector('.selector-label');
+    if (lbl) {
+      lbl.textContent = text;
+    } else {
+      btn.textContent = text;
+    }
+  }
+
+  function updateSendReadyState() {
+    if (!btnSend) {
+      return;
+    }
+    const ready =
+      Boolean((questionInput.value || '').trim()) ||
+      attachedImages.length > 0 ||
+      attachedSnippets.length > 0;
+    btnSend.classList.toggle('is-ready', ready);
+  }
+
+  function updateScrollBottomBtn() {
+    if (!btnScrollBottom || !chatContainer) {
+      return;
+    }
+    const distFromBottom =
+      chatContainer.scrollHeight - chatContainer.scrollTop - chatContainer.clientHeight;
+    btnScrollBottom.classList.toggle('hidden', distFromBottom < 120);
+  }
 
   const initialEmptyHtml = chatContainer.innerHTML;
   let currentServerState = 'stopped';
@@ -125,20 +158,32 @@
 
   function renderSimpleMarkdown(text) {
     const raw = String(text || '');
-    const formatInline = (line) =>
-      escapeHtml(line)
+    const formatInline = (line) => {
+      // Lindungi inline code dulu agar karakter * atau _ di dalam backtick tidak ikut diformat
+      const codeTokens = [];
+      const withPlaceholders = escapeHtml(line).replace(/`([^`]+)`/g, (_m, codeStr) => {
+        const idx = codeTokens.length;
+        codeTokens.push(`<code>${codeStr}</code>`);
+        return `\u0000CODE${idx}\u0000`;
+      });
+
+      const formatted = withPlaceholders
         .replace(
           /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
           '<a href="#" class="ext-link" data-url="$2">$1</a>'
         )
         .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/~~([^~]+)~~/g, '<del>$1</del>')
+        .replace(/(^|[\s([—-])\*([^*\n]+)\*(?=$|[\s.,!?:;)\]—-])/g, '$1<em>$2</em>')
         .replace(
           /(^|[\s(])(https?:\/\/[^\s)<]+)/g,
           '$1<a href="#" class="ext-link" data-url="$2">$2</a>'
         );
 
-    // Pisahkan blok kode fenced (```lang ... ```) agar tidak tampil sebagai backtick mentah
+      return formatted.replace(/\u0000CODE(\d+)\u0000/g, (_m, i) => codeTokens[Number(i)] || '');
+    };
+
+    // Pisahkan seluruh blok kode fenced (```lang atau ``` polos / ```text) agar struktur folder & kode terjaga utuh
     const parts = raw.split(/(```[a-zA-Z0-9_+-]*[ \t]*\r?\n[\s\S]*?```)/g);
     let html = '';
 
@@ -148,45 +193,112 @@
       }
       const fenceMatch = part.match(/^```([a-zA-Z0-9_+-]*)[ \t]*\r?\n([\s\S]*?)```$/);
       if (fenceMatch) {
-        const lang = (fenceMatch[1] || 'plaintext').trim().toLowerCase();
+        const rawLang = (fenceMatch[1] || '').trim().toLowerCase();
         const codeBody = fenceMatch[2].replace(/\s+$/, '');
-        if (!lang || lang === 'bahasa' || lang === 'text' || lang === 'plaintext') {
-          html += `<p>${formatInline(codeBody)}</p>`;
-        } else {
-          html += `<pre class="inline-code-block"><code>${highlightCode(codeBody, lang)}</code></pre>`;
-        }
+        const isPlain = !rawLang || rawLang === 'text' || rawLang === 'plaintext' || rawLang === 'bahasa';
+        const displayLang = isPlain ? 'text' : rawLang;
+        const renderedCode = isPlain ? escapeHtml(codeBody) : highlightCode(codeBody, rawLang);
+        const encodedCopy = encodeURIComponent(codeBody);
+        html +=
+          `<div class="md-code-wrap">` +
+          `<div class="md-code-head">` +
+          `<span class="md-code-lang">${escapeHtml(displayLang)}</span>` +
+          `<button type="button" class="code-btn md-copy-btn" data-copy-code="${encodedCopy}">Copy</button>` +
+          `</div>` +
+          `<pre class="inline-code-block"><code>${renderedCode}</code></pre>` +
+          `</div>`;
         continue;
       }
 
       const lines = part.split('\n');
-      let inList = false;
+      let listTag = '';
+      let i = 0;
 
-      for (const rawLine of lines) {
-        const trimmed = rawLine.trim();
-        if (trimmed.startsWith('- ') || /^\d+\.\s+/.test(trimmed)) {
-          if (!inList) {
-            html += '<ul>';
-            inList = true;
-          }
-          const itemText = trimmed.replace(/^-\s+|^\d+\.\s+/, '');
-          html += `<li>${formatInline(itemText)}</li>`;
-        } else {
-          if (inList) {
-            html += '</ul>';
-            inList = false;
-          }
-          if (/^#{1,3}\s+/.test(trimmed)) {
-            const heading = trimmed.replace(/^#{1,3}\s+/, '');
-            html += `<p><strong>${formatInline(heading)}</strong></p>`;
-          } else if (trimmed) {
-            html += `<p>${formatInline(trimmed)}</p>`;
-          }
+      const closeList = () => {
+        if (listTag) {
+          html += `</${listTag}>`;
+          listTag = '';
         }
+      };
+
+      while (i < lines.length) {
+        const rawLine = lines[i];
+        const trimmed = rawLine.trim();
+
+        // Tabel Markdown GFM sederhana
+        if (
+          trimmed.startsWith('|') &&
+          i + 1 < lines.length &&
+          /^\|\s*[-:]+/.test(lines[i + 1].trim())
+        ) {
+          closeList();
+          const parseRow = (r) =>
+            r
+              .trim()
+              .replace(/^\|/, '')
+              .replace(/\|$/, '')
+              .split('|')
+              .map((c) => c.trim());
+          const headers = parseRow(trimmed);
+          i += 2;
+          const bodyRows = [];
+          while (i < lines.length && lines[i].trim().startsWith('|')) {
+            bodyRows.push(parseRow(lines[i]));
+            i += 1;
+          }
+          html +=
+            `<div class="md-table-wrap"><table class="md-table"><thead><tr>` +
+            headers.map((h) => `<th>${formatInline(h)}</th>`).join('') +
+            `</tr></thead><tbody>` +
+            bodyRows
+              .map((row) => `<tr>${row.map((c) => `<td>${formatInline(c)}</td>`).join('')}</tr>`)
+              .join('') +
+            `</tbody></table></div>`;
+          continue;
+        }
+
+        if (/^---+$|^\*\*\*+$/.test(trimmed)) {
+          closeList();
+          html += '<hr />';
+        } else if (trimmed.startsWith('> ')) {
+          closeList();
+          html += `<blockquote>${formatInline(trimmed.slice(2))}</blockquote>`;
+        } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+          if (listTag !== 'ul') {
+            closeList();
+            html += '<ul>';
+            listTag = 'ul';
+          }
+          html += `<li>${formatInline(trimmed.slice(2))}</li>`;
+        } else if (/^\d+\.\s+/.test(trimmed)) {
+          if (listTag !== 'ol') {
+            closeList();
+            html += '<ol>';
+            listTag = 'ol';
+          }
+          html += `<li>${formatInline(trimmed.replace(/^\d+\.\s+/, ''))}</li>`;
+        } else if (/^###\s+/.test(trimmed)) {
+          closeList();
+          html += `<h4>${formatInline(trimmed.replace(/^###\s+/, ''))}</h4>`;
+        } else if (/^##\s+/.test(trimmed)) {
+          closeList();
+          html += `<h3>${formatInline(trimmed.replace(/^##\s+/, ''))}</h3>`;
+        } else if (/^#\s+/.test(trimmed)) {
+          closeList();
+          html += `<h2>${formatInline(trimmed.replace(/^#\s+/, ''))}</h2>`;
+        } else if (trimmed) {
+          closeList();
+          const isCitation = /^\*Sitasi bukti:/i.test(trimmed);
+          html += isCitation
+            ? `<p class="citation-note">${formatInline(trimmed)}</p>`
+            : `<p>${formatInline(trimmed)}</p>`;
+        } else {
+          closeList();
+        }
+        i += 1;
       }
 
-      if (inList) {
-        html += '</ul>';
-      }
+      closeList();
     }
     return html;
   }
@@ -213,6 +325,7 @@
 
   function scrollToBottom() {
     chatContainer.scrollTop = chatContainer.scrollHeight;
+    updateScrollBottomBtn();
   }
 
   function bindStarterButtons() {
@@ -428,14 +541,21 @@
     const wrapper = document.createElement('div');
 
     if (item.role === 'user') {
-      wrapper.className = 'msg-user';
-      wrapper.innerHTML = `
-        <div class="msg-user-top">
-          <span>Anda</span>
-          <span>${escapeHtml(item.contextTag || '')}</span>
-        </div>
-        <div class="msg-user-body">${escapeHtml(item.text || '')}</div>
-      `;
+      wrapper.className = 'msg-user-wrap';
+      const cleanCtx = String(item.contextTag || '').replace(/^File:\s*/i, '').trim();
+      if (cleanCtx) {
+        const ctxEl = document.createElement('div');
+        ctxEl.className = 'msg-user-context';
+        ctxEl.textContent = cleanCtx;
+        wrapper.appendChild(ctxEl);
+      }
+      const bubble = document.createElement('div');
+      bubble.className = 'msg-user';
+      const bodyEl = document.createElement('div');
+      bodyEl.className = 'msg-user-body';
+      bodyEl.textContent = item.text || '';
+      bubble.appendChild(bodyEl);
+
       if (Array.isArray(item.images) && item.images.length > 0) {
         const imgGrid = document.createElement('div');
         imgGrid.className = 'msg-user-images';
@@ -450,9 +570,10 @@
           }
         }
         if (imgGrid.children.length > 0) {
-          wrapper.appendChild(imgGrid);
+          bubble.appendChild(imgGrid);
         }
       }
+      wrapper.appendChild(bubble);
       chatContainer.appendChild(wrapper);
       return;
     }
@@ -460,7 +581,7 @@
     if (item.role === 'error') {
       wrapper.className = 'msg-error';
       wrapper.innerHTML = `
-        <div class="msg-meta-row"><span class="msg-role">Koneksi / Error</span></div>
+        <div class="msg-role">Koneksi / Error</div>
         <div class="msg-body">${renderSimpleMarkdown(item.text)}</div>
       `;
       if (item.isOffline) {
@@ -478,72 +599,122 @@
     const p = item.payload || {};
     wrapper.className = 'msg-assistant';
 
-    const metaRow = document.createElement('div');
-    metaRow.className = 'msg-meta-row';
-    metaRow.innerHTML = `
-      <span class="msg-role">Universal Assistant</span>
-      <span>${escapeHtml(p.meta || '')}</span>
-    `;
-    wrapper.appendChild(metaRow);
+    // Ringkasan Metadata 1-Baris Collapsible (Gaya Antigravity "Worked for ...")
+    const sourcesList = Array.isArray(p.sources) ? p.sources : [];
+    const sdkVer = p.version_info && p.version_info.installed_sdk_version;
+    const formatDuration = (ms) => {
+      const n = Number(ms || 0);
+      if (n >= 1000) {
+        return `${(n / 1000).toFixed(1)}s`;
+      }
+      return `${n} ms`;
+    };
 
-    // Strip Penanda Flag (Opsi 1 Classic / Opsi 2 Ollama / Compare + Online/Offline + Latensi ms)
-    if (p.flags) {
-      const f = p.flags;
-      const strip = document.createElement('div');
-      strip.className = 'response-flag-strip';
+    if (p.flags || p.meta || sourcesList.length > 0) {
+      const f = p.flags || {};
       const isCompare = f.engine_mode === 'compare';
       const isExternal = f.engine_used === 'external_llm';
       const isAutoOllama = f.engine_used === 'auto_ollama';
       const isOllama = f.engine_used === 'hybrid_ollama' || isAutoOllama;
-      const primaryTagCls = isCompare
-        ? 'tag-compare'
-        : isExternal
-          ? 'tag-external'
-          : isAutoOllama
-            ? 'tag-auto'
-            : isOllama
-              ? 'tag-option2'
-              : 'tag-option1';
-      const primaryLabel = isCompare
-        ? 'FLAG: COMPARE (OPSI 1 vs OPSI 2)'
-        : isExternal
-          ? 'FLAG: OPSI 3 · LOCAL/LAN SERVER'
-          : isAutoOllama
-            ? `AUTO AI · OLLAMA (${f.ollama_model})`
-            : isOllama
-              ? `FLAG: OPSI 2 · OLLAMA (${f.ollama_model})`
-              : f.engine_mode === 'auto'
-                ? 'AUTO AI · FAST LOCAL'
-                : 'FLAG: OPSI 1 · CLASSIC LOCAL';
+      const shortModel = (f.ollama_model || '').includes(':')
+        ? f.ollama_model.split(':').pop()
+        : f.ollama_model || '';
 
-      const netLabel = f.online_docs_enabled
-        ? f.online_docs_used
-          ? 'ONLINE DOCS: AKTIF'
-          : 'ONLINE DOCS: ON'
-        : 'OFFLINE MURNI';
+      const engineLabel = isCompare
+        ? 'Compare'
+        : isExternal
+          ? 'Local/LAN Server'
+          : isOllama
+            ? `Ollama ${shortModel || ''}`.trim()
+            : f.engine_mode === 'auto'
+              ? 'Fast Local'
+              : 'Classic Local';
 
       const verStatus = p.verified_status || (p.abstained ? 'abstained' : '');
-      const confPct = typeof p.confidence === 'number' ? ` · ${Math.round(p.confidence * 100)}%` : '';
-      const verTagHtml =
+      const confPct = typeof p.confidence === 'number' ? `${Math.round(p.confidence * 100)}%` : '';
+      const dotCls =
         verStatus === 'verified'
-          ? `<span class="resp-flag-tag tag-verified">VERIFIED${confPct}</span>`
+          ? 'is-verified'
           : verStatus === 'abstained'
-            ? `<span class="resp-flag-tag tag-abstained">ABSTAINED</span>`
+            ? 'is-abstained'
             : verStatus === 'unverified'
-              ? `<span class="resp-flag-tag tag-unverified">UNVERIFIED${confPct}</span>`
+              ? 'is-unverified'
               : '';
-      const brainTagHtml = f.brain_mode
-        ? `<span class="resp-flag-tag">${escapeHtml(f.brain_mode)}</span>`
-        : '';
 
-      strip.innerHTML =
-        `<span class="resp-flag-tag ${primaryTagCls}">${escapeHtml(primaryLabel)}</span>` +
-        verTagHtml +
-        brainTagHtml +
-        `<span class="resp-flag-tag">${escapeHtml(netLabel)}</span>` +
-        (f.error_analyzer_hit ? '<span class="resp-flag-tag tag-option1">ERROR ANALYZER</span>' : '') +
-        `<span class="resp-flag-tag">${f.latency_ms ?? 0} ms</span>`;
-      wrapper.appendChild(strip);
+      const summaryPieces = [];
+      if (p.flags) {
+        summaryPieces.push(engineLabel);
+        summaryPieces.push(formatDuration(f.latency_ms ?? 0));
+      } else if (p.title) {
+        summaryPieces.push(p.title);
+      }
+      if (verStatus === 'verified') {
+        summaryPieces.push(confPct ? `Verified ${confPct}` : 'Verified');
+      } else if (verStatus === 'abstained') {
+        summaryPieces.push('Abstained');
+      } else if (verStatus === 'unverified') {
+        summaryPieces.push(confPct ? `Unverified ${confPct}` : 'Unverified');
+      }
+      if (f.online_docs_used) {
+        summaryPieces.push('Web');
+      }
+
+      const metaDetails = document.createElement('details');
+      metaDetails.className = 'response-meta';
+
+      const summaryEl = document.createElement('summary');
+      summaryEl.className = 'response-meta-summary';
+      summaryEl.innerHTML =
+        (dotCls ? `<span class="meta-status-dot ${dotCls}"></span>` : '') +
+        `<span>${escapeHtml(summaryPieces.join(' · ') || 'Detail respons')}</span>` +
+        `<svg class="meta-chevron" width="11" height="11" viewBox="0 0 16 16" fill="none">` +
+        `<path d="M6 4.2L10 8L6 11.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>` +
+        `</svg>`;
+      metaDetails.appendChild(summaryEl);
+
+      const drawer = document.createElement('div');
+      drawer.className = 'response-meta-drawer';
+
+      const kvItems = [];
+      if (p.meta) {
+        kvItems.push(`<span class="meta-kv">${escapeHtml(p.meta)}</span>`);
+      }
+      if (f.brain_mode) {
+        kvItems.push(`<span class="meta-kv">Brain: <strong>${escapeHtml(f.brain_mode)}</strong></span>`);
+      }
+      if (p.flags) {
+        kvItems.push(
+          `<span class="meta-kv">Jaringan: <strong>${f.online_docs_enabled ? (f.online_docs_used ? 'Web aktif' : 'Web siaga') : 'Offline murni'}</strong></span>`
+        );
+      }
+      if (kvItems.length > 0) {
+        const kvRow = document.createElement('div');
+        kvRow.className = 'meta-kv-row';
+        kvRow.innerHTML = kvItems.join('');
+        drawer.appendChild(kvRow);
+      }
+
+      if (sourcesList.length > 0 || sdkVer) {
+        const srcWrap = document.createElement('div');
+        srcWrap.className = 'meta-sources-list';
+        for (const s of sourcesList) {
+          const line = document.createElement('div');
+          const lbl = String(s.label || '');
+          const hasVerAlready = s.sdk_version && lbl.includes(String(s.sdk_version));
+          const verTag = s.sdk_version && !hasVerAlready ? ` [SDK ${s.sdk_version}]` : '';
+          line.textContent = `${lbl}${verTag}`;
+          srcWrap.appendChild(line);
+        }
+        if (sdkVer && !sourcesList.some((s) => s.sdk_version || String(s.label || '').includes(String(sdkVer)))) {
+          const verLine = document.createElement('div');
+          verLine.textContent = `Versi SDK lokal: ${sdkVer}`;
+          srcWrap.appendChild(verLine);
+        }
+        drawer.appendChild(srcWrap);
+      }
+
+      metaDetails.appendChild(drawer);
+      wrapper.appendChild(metaDetails);
     }
 
     const buildWebRefsSection = (refs) => {
@@ -887,30 +1058,11 @@
       }
     }
 
-    const sources = Array.isArray(p.sources) ? p.sources : [];
-    const sdkVer = p.version_info && p.version_info.installed_sdk_version;
-    if (sources.length > 0 || sdkVer) {
-      const srcBox = document.createElement('div');
-      srcBox.className = 'sources-box';
-      for (const s of sources) {
-        const line = document.createElement('div');
-        const verTag = s.sdk_version ? ` [SDK ${s.sdk_version}]` : '';
-        line.textContent = `${s.label}${verTag}`;
-        srcBox.appendChild(line);
-      }
-      if (sdkVer && !sources.some((s) => s.sdk_version)) {
-        const verLine = document.createElement('div');
-        verLine.textContent = `Versi SDK lokal: ${sdkVer}`;
-        srcBox.appendChild(verLine);
-      }
-      wrapper.appendChild(srcBox);
-    }
-
     if (p.can_learn) {
       const learnBtn = document.createElement('button');
       learnBtn.type = 'button';
       learnBtn.className = 'action-cta';
-      learnBtn.textContent = 'Ajari / Koreksi Jawaban Ini (Teach & Verify)';
+      learnBtn.textContent = 'Ajari / Koreksi Jawaban Ini';
       learnBtn.addEventListener('click', () => {
         vscode.postMessage({
           type: 'correctAnswer',
@@ -923,7 +1075,7 @@
       wrapper.appendChild(learnBtn);
     }
 
-    // Per-answer feedback bar (👍 / 👎 / Koreksi) untuk Self-Learning Loop (Bagian 6)
+    // Action & Feedback Bar Halus (ikon SVG borderless tanpa kotak kaku)
     if (typeof p.interaction_id === 'number' || p.originalQuestion) {
       const fbBar = document.createElement('div');
       fbBar.className = 'feedback-bar';
@@ -931,15 +1083,37 @@
       const fbStatus = document.createElement('span');
       fbStatus.className = 'fb-status';
 
+      const btnCopyAns = document.createElement('button');
+      btnCopyAns.type = 'button';
+      btnCopyAns.className = 'fb-icon-btn';
+      btnCopyAns.title = 'Salin jawaban';
+      btnCopyAns.innerHTML =
+        `<svg width="13" height="13" viewBox="0 0 16 16" fill="none">` +
+        `<rect x="5" y="5" width="8.5" height="8.5" rx="1.6" stroke="currentColor" stroke-width="1.3"/>` +
+        `<path d="M11 5V3.6A1.6 1.6 0 0 0 9.4 2H3.6A1.6 1.6 0 0 0 2 3.6V9.4A1.6 1.6 0 0 0 3.6 11H5" stroke="currentColor" stroke-width="1.3"/>` +
+        `</svg><span>Salin</span>`;
+      btnCopyAns.addEventListener('click', () => {
+        vscode.postMessage({ type: 'copyCode', code: p.answer || '' });
+        fbStatus.textContent = 'Disalin';
+        setTimeout(() => {
+          if (fbStatus.textContent === 'Disalin') {
+            fbStatus.textContent = '';
+          }
+        }, 1500);
+      });
+
       const btnUp = document.createElement('button');
       btnUp.type = 'button';
-      btnUp.className = 'fb-btn';
-      btnUp.textContent = '👍 Benar';
+      btnUp.className = 'fb-icon-btn';
       btnUp.title = 'Tandai jawaban ini benar & membantu';
+      btnUp.innerHTML =
+        `<svg width="13" height="13" viewBox="0 0 16 16" fill="none">` +
+        `<path d="M5.5 7.2L7.8 2.8C8.3 2.8 9.2 3.3 9.2 4.5V6.5H12.4C13.3 6.5 13.8 7.3 13.5 8.1L12.5 12.2C12.3 12.9 11.7 13.3 11 13.3H5.5M5.5 7.2V13.3M5.5 7.2H3.2C2.8 7.2 2.5 7.5 2.5 7.9V12.6C2.5 13 2.8 13.3 3.2 13.3H5.5" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>` +
+        `</svg>`;
       btnUp.addEventListener('click', () => {
         btnUp.classList.add('is-active');
         btnDown.classList.remove('is-down');
-        fbStatus.textContent = 'Rating 👍 dicatat';
+        fbStatus.textContent = 'Dicatat membantu';
         vscode.postMessage({
           type: 'rateAnswer',
           action: 'up',
@@ -951,13 +1125,16 @@
 
       const btnDown = document.createElement('button');
       btnDown.type = 'button';
-      btnDown.className = 'fb-btn';
-      btnDown.textContent = '👎 Kurang Tepat';
-      btnDown.title = 'Tandai jawaban kurang tepat (masuk antrian Active Learning)';
+      btnDown.className = 'fb-icon-btn';
+      btnDown.title = 'Tandai jawaban kurang tepat';
+      btnDown.innerHTML =
+        `<svg width="13" height="13" viewBox="0 0 16 16" fill="none">` +
+        `<path d="M10.5 8.8L8.2 13.2C7.7 13.2 6.8 12.7 6.8 11.5V9.5H3.6C2.7 9.5 2.2 8.7 2.5 7.9L3.5 3.8C3.7 3.1 4.3 2.7 5 2.7H10.5M10.5 8.8V2.7M10.5 8.8H12.8C13.2 8.8 13.5 8.5 13.5 8.1V3.4C13.5 3 13.2 2.7 12.8 2.7H10.5" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>` +
+        `</svg>`;
       btnDown.addEventListener('click', () => {
         btnDown.classList.add('is-down');
         btnUp.classList.remove('is-active');
-        fbStatus.textContent = 'Masuk antrian Active Learning';
+        fbStatus.textContent = 'Masuk antrian evaluasi';
         vscode.postMessage({
           type: 'rateAnswer',
           action: 'down',
@@ -969,9 +1146,12 @@
 
       const btnCorrect = document.createElement('button');
       btnCorrect.type = 'button';
-      btnCorrect.className = 'fb-btn';
-      btnCorrect.textContent = 'Koreksi / Confirm';
-      btnCorrect.title = 'Berikan jawaban/kode yang benar untuk diverifikasi & dipelajari';
+      btnCorrect.className = 'fb-icon-btn';
+      btnCorrect.title = 'Koreksi / ajari jawaban yang lebih tepat';
+      btnCorrect.innerHTML =
+        `<svg width="13" height="13" viewBox="0 0 16 16" fill="none">` +
+        `<path d="M11.2 2.8L13.2 4.8L5.6 12.4L2.8 13.2L3.6 10.4L11.2 2.8Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>` +
+        `</svg><span>Koreksi</span>`;
       btnCorrect.addEventListener('click', () => {
         vscode.postMessage({
           type: 'correctAnswer',
@@ -982,7 +1162,7 @@
         });
       });
 
-      fbBar.append(btnUp, btnDown, btnCorrect, fbStatus);
+      fbBar.append(btnCopyAns, btnUp, btnDown, btnCorrect, fbStatus);
       wrapper.appendChild(fbBar);
     }
 
@@ -1020,11 +1200,13 @@
     if (attachedFiles.length === 0 && attachedImages.length === 0 && attachedSnippets.length === 0) {
       attachedStrip.classList.add('hidden');
       attachedStrip.innerHTML = '';
+      updateSendReadyState();
       return;
     }
 
     attachedStrip.classList.remove('hidden');
     attachedStrip.innerHTML = '';
+    updateSendReadyState();
 
     for (const sn of attachedSnippets) {
       const chip = document.createElement('span');
@@ -1298,6 +1480,7 @@
     renderAttachedStrip();
     closeMentionPopup();
     autoResizeTextarea();
+    updateSendReadyState();
     vscode.postMessage({
       type: 'ask',
       text,
@@ -1404,7 +1587,16 @@
   questionInput.addEventListener('input', () => {
     autoResizeTextarea();
     detectMentionAtCursor();
+    updateSendReadyState();
   });
+
+  if (btnScrollBottom) {
+    btnScrollBottom.addEventListener('click', () => {
+      scrollToBottom();
+      updateScrollBottomBtn();
+    });
+  }
+  chatContainer.addEventListener('scroll', updateScrollBottomBtn);
 
   questionInput.addEventListener('keydown', (e) => {
     const isPopupOpen = !mentionPopup.classList.contains('hidden');
@@ -1532,6 +1724,18 @@
   });
 
   chatContainer.addEventListener('click', (e) => {
+    const copyBtn = e.target && e.target.closest ? e.target.closest('button.md-copy-btn') : null;
+    if (copyBtn) {
+      const encoded = copyBtn.getAttribute('data-copy-code') || '';
+      if (encoded) {
+        vscode.postMessage({ type: 'copyCode', code: decodeURIComponent(encoded) });
+        copyBtn.textContent = 'Disalin';
+        setTimeout(() => {
+          copyBtn.textContent = 'Copy';
+        }, 1400);
+      }
+      return;
+    }
     const link = e.target && e.target.closest ? e.target.closest('a.ext-link') : null;
     if (link) {
       e.preventDefault();
@@ -1579,20 +1783,21 @@
         btnPendingQueue.title = `Antrian Pending Knowledge (${msg.pendingCandidatesCount || 0} pending | Brain: ${bMode})`;
       }
 
-      // Perbarui pill Flag Engine, Model Coding Ollama, & Online Docs
+      // Perbarui selector Mode Engine, Model Coding Ollama, & Online Docs
       const mode = msg.engineMode || 'auto';
       const activeModel = msg.ollamaModel || 'qwen2.5-coder:1.5b';
       btnEngineFlag.className =
         mode === 'auto'
-          ? 'flag-pill flag-auto'
+          ? 'composer-selector flag-auto'
           : mode === 'compare'
-            ? 'flag-pill flag-compare'
+            ? 'composer-selector flag-compare'
             : mode === 'external_llm'
-              ? 'flag-pill flag-external'
+              ? 'composer-selector flag-external'
               : mode === 'hybrid_llm'
-                ? 'flag-pill flag-ollama'
-                : 'flag-pill flag-classic';
-      btnEngineFlag.textContent =
+                ? 'composer-selector flag-ollama'
+                : 'composer-selector flag-classic';
+      setSelectorLabel(
+        btnEngineFlag,
         mode === 'auto'
           ? 'Auto AI'
           : mode === 'compare'
@@ -1601,7 +1806,8 @@
               ? 'Local/LAN'
               : mode === 'hybrid_llm'
                 ? 'Ollama'
-                : 'Classic';
+                : 'Classic'
+      );
       btnEngineFlag.title =
         mode === 'auto'
           ? `Auto AI aktif (tool instan + Ollama ${activeModel} otomatis untuk Flutter/Web/API & penalaran) | klik untuk ubah`
@@ -1612,12 +1818,14 @@
       const showModelPill = mode === 'auto' || mode === 'hybrid_llm' || mode === 'compare';
       btnModelPicker.classList.toggle('hidden', !showModelPill);
       const shortModel = activeModel.includes(':') ? activeModel.split(':').pop() : activeModel;
-      btnModelPicker.textContent = shortModel || '1.5b';
+      setSelectorLabel(btnModelPicker, shortModel || '1.5b');
       btnModelPicker.title = `Model Coding Ollama aktif: ${activeModel} | klik untuk memilih/upgrade model sesuai spek laptop`;
 
       const isOnline = Boolean(msg.onlineDocsEnabled);
-      btnOnlineFlag.className = isOnline ? 'flag-pill flag-online' : 'flag-pill flag-offline';
-      btnOnlineFlag.textContent = isOnline ? 'Web Search' : 'Offline';
+      btnOnlineFlag.className = isOnline
+        ? 'composer-subtle-btn flag-online'
+        : 'composer-subtle-btn flag-offline';
+      btnOnlineFlag.textContent = isOnline ? 'Web' : 'Offline';
       btnOnlineFlag.title = isOnline
         ? 'Web Search & Scraper AKTIF (Web, Wikipedia, pub.dev, StackOverflow + cache 24 jam) | klik untuk Offline murni'
         : 'Offline murni | klik untuk aktifkan Web Search & Scraping referensi web';
