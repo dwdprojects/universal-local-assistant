@@ -1,0 +1,109 @@
+name: Continuous Verified Knowledge Learning
+
+on:
+  schedule:
+    # Berjalan otomatis setiap hari pukul 02:00 WIB (19:00 UTC) walau laptop mati
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+    inputs:
+      max_entries:
+        description: 'Maksimal entri pengetahuan baru per siklus (1-30)'
+        required: false
+        default: '10'
+      languages:
+        description: 'Filter bahasa dipisah koma (kosongkan untuk semua bahasa)'
+        required: false
+        default: ''
+      create_pr:
+        description: 'Buat Pull Request daripada push langsung ke main (true/false)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: continuous-knowledge-learning
+  cancel-in-progress: false
+
+jobs:
+  harvest-verify-promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Setup Node.js 20 (untuk verifikasi JS CodeVerifier)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Harvest OSS GitHub & Official Docs + Verify + Regression Gate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          MAX_ENTRIES="${{ github.event.inputs.max_entries || '10' }}"
+          LANG_FILTER="${{ github.event.inputs.languages || '' }}"
+          python backend/learning/ci_continuous_learn.py --max-entries "$MAX_ENTRIES" --languages "$LANG_FILTER"
+
+      - name: Run Backend Verification Suite (Regression & Isolation Guard)
+        run: |
+          python -m unittest backend/tests/test_backend.py \
+            -k test_01 -k test_02 -k test_03 -k test_05 -k test_06 \
+            -k test_25 -k test_26 -k test_27 -k test_28 -k test_29 \
+            -k test_30 -k test_31 -k test_32 -v
+
+      - name: Check for verified knowledge updates
+        id: changes
+        run: |
+          if git diff --quiet backend/knowledge_base.json backend/eval/learning_history.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit verified knowledge to main (direct auto-sync)
+        if: steps.changes.outputs.changed == 'true' && github.event.inputs.create_pr != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend/knowledge_base.json backend/eval/learning_history.json
+          DATE_TAG=$(date -u +"%Y-%m-%d")
+          git commit -m "chore(learning): auto-promote verified OSS & official docs knowledge ($DATE_TAG)"
+          git push origin HEAD:main
+
+      - name: Open Pull Request for review (when create_pr=true)
+        if: steps.changes.outputs.changed == 'true' && github.event.inputs.create_pr == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH="knowledge-bot/$(date -u +%Y%m%d-%H%M%S)"
+          git checkout -b "$BRANCH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend/knowledge_base.json backend/eval/learning_history.json
+          git commit -m "chore(learning): verified OSS & official docs knowledge update"
+          git push origin "$BRANCH"
+          gh pr create \
+            --title "Continuous Learning: Verified OSS & Official Docs Update ($(date -u +%Y-%m-%d))" \
+            --body "Otomatis dipanen dari repositori open-source berlisensi permisif & rilis/registry resmi, serta sudah lulus **CodeVerifier**, **RegressionGate (100 golden cases)**, dan unit tests." \
+            --base main \
+            --head "$BRANCH"
+

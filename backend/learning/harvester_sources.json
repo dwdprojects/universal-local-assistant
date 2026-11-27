@@ -1,0 +1,77 @@
+{
+  "version": "1.0",
+  "description": "Konfigurasi dinamis sumber pembelajaran otomatis (GitHub Open-Source berlisensi permisif + situs/registry resmi). Tambah topik/repo di sini tanpa mengubah kode Python.",
+  "allowed_oss_licenses": [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MPL-2.0",
+    "0BSD",
+    "Unlicense"
+  ],
+  "limits": {
+    "max_new_entries_per_run": 12,
+    "min_answer_chars": 45,
+    "max_answer_chars": 900,
+    "max_code_chars": 1600,
+    "request_timeout_seconds": 12
+  },
+  "github_discovery_topics": [
+    {
+      "language": "dart",
+      "query": "topic:flutter topic:bloc language:dart stars:>=300",
+      "intent_hint": "create_ui",
+      "per_page": 4
+    },
+    {
+      "language": "python",
+      "query": "topic:fastapi language:python stars:>=500",
+      "intent_hint": "http_request",
+      "per_page": 4
+    },
+    {
+      "language": "javascript",
+      "query": "topic:nodejs topic:express language:javascript stars:>=500",
+      "intent_hint": "http_request",
+      "per_page": 4
+    },
+    {
+      "language": "go",
+      "query": "topic:golang topic:rest-api language:go stars:>=500",
+      "intent_hint": "http_request",
+      "per_page": 3
+    },
+    {
+      "language": "rust",
+      "query": "topic:rust topic:async language:rust stars:>=500",
+      "intent_hint": "concurrency",
+      "per_page": 3
+    },
+    {
+      "language": "kotlin",
+      "query": "topic:jetpack-compose language:kotlin stars:>=400",
+      "intent_hint": "create_ui",
+      "per_page": 3
+    }
+  ],
+  "official_github_releases": [
+    { "repo": "flutter/flutter", "language": "dart", "label": "Flutter SDK Official" },
+    { "repo": "felangel/bloc", "language": "dart", "label": "Flutter BLoC / Cubit Official" },
+    { "repo": "fastapi/fastapi", "language": "python", "label": "FastAPI Official" },
+    { "repo": "pydantic/pydantic", "language": "python", "label": "Pydantic Official" },
+    { "repo": "expressjs/express", "language": "javascript", "label": "Express.js Official" },
+    { "repo": "vercel/next.js", "language": "javascript", "label": "Next.js Official" },
+    { "repo": "golang/go", "language": "go", "label": "Go Official" },
+    { "repo": "rust-lang/rust", "language": "rust", "label": "Rust Official" },
+    { "repo": "JetBrains/kotlin", "language": "kotlin", "label": "Kotlin Official" }
+  ],
+  "official_registries": {
+    "pub_dev": ["flutter_bloc", "dio", "go_router", "equatable"],
+    "pypi": ["fastapi", "pydantic", "pytest", "httpx"],
+    "npm": ["express", "zod", "vite"],
+    "crates_io": ["tokio", "serde", "axum"]
+  }
+}
+
