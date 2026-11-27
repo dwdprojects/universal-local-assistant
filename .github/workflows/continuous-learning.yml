@@ -73,7 +73,8 @@ jobs:
       - name: Check for verified knowledge updates
         id: changes
         run: |
-          if git diff --quiet backend/knowledge_base.json backend/eval/learning_history.json; then
+          CHANGED_FILES="$(git status --porcelain -- backend/knowledge_base.json backend/eval/learning_history.json)"
+          if [ -z "$CHANGED_FILES" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -87,6 +88,7 @@ jobs:
           git add backend/knowledge_base.json backend/eval/learning_history.json
           DATE_TAG=$(date -u +"%Y-%m-%d")
           git commit -m "chore(learning): auto-promote verified OSS & official docs knowledge ($DATE_TAG)"
+          git pull --rebase origin main || true
           git push origin HEAD:main
 
       - name: Open Pull Request for review (when create_pr=true)
