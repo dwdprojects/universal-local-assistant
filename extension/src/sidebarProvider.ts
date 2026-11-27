@@ -890,41 +890,143 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  private readAttachedFiles(paths: string[], questionText: string) {
+  private findFileInDirShallow(baseDir: string, candidate: string, maxDepth = 4): string | null {
+    const candNorm = candidate.replace(/\\/g, '/').toLowerCase();
+    const candBase = path.basename(candidate).toLowerCase();
+    const skipDirs = new Set([
+      '.git', 'node_modules', '.venv', 'venv', '__pycache__',
+      '.dart_tool', 'build', 'dist', 'out', 'target', '.gradle', '.idea', '.vscode',
+    ]);
+    let scanned = 0;
+
+    const walk = (dir: string, depth: number): string | null => {
+      if (depth > maxDepth || scanned > 1200) {
+        return null;
+      }
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return null;
+      }
+      for (const ent of entries) {
+        scanned += 1;
+        if (scanned > 1200) {
+          return null;
+        }
+        const fullPath = path.join(dir, ent.name);
+        if (ent.isDirectory()) {
+          if (ent.name.startsWith('.') || skipDirs.has(ent.name)) {
+            continue;
+          }
+          const subHit = walk(fullPath, depth + 1);
+          if (subHit) {
+            return subHit;
+          }
+        } else if (ent.isFile()) {
+          const relNorm = path.relative(baseDir, fullPath).replace(/\\/g, '/').toLowerCase();
+          if (
+            ent.name.toLowerCase() === candBase ||
+            relNorm === candNorm ||
+            relNorm.endsWith('/' + candNorm)
+          ) {
+            return fullPath;
+          }
+        }
+      }
+      return null;
+    };
+
+    return fs.existsSync(baseDir) && fs.statSync(baseDir).isDirectory() ? walk(baseDir, 0) : null;
+  }
+
+  private resolveAttachedInputs(
+    paths: string[],
+    questionText: string,
+    existingImages: ImageAttachment[]
+  ): {
+    attachedFiles: NonNullable<EditorContext['attachedFiles']>;
+    attachedImages: ImageAttachment[];
+  } {
     const wsRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '';
+    const activeFilePath = vscode.window.activeTextEditor?.document.uri.fsPath || '';
+    const activeDir = activeFilePath ? path.dirname(activeFilePath) : '';
     const resolvedSet = new Set<string>(paths);
 
-    // Fallback: jika user mengetik @namafile manual di teks tanpa memilih dari popup
-    const mentionMatches = questionText.matchAll(/@([a-zA-Z0-9_./-]+\.[a-zA-Z0-9]+)/g);
+    // Fallback: jika user mengetik @namafile manual di teks tanpa memilih dari popup (termasuk @10.jpeg atau @~/Pictures/10.jpeg)
+    const mentionMatches = questionText.matchAll(/(?:^|\s)@([~a-zA-Z0-9_./\\-]+\.[a-zA-Z0-9]{1,8})(?=$|[\s,?!:;)\]"'])/g);
     for (const m of mentionMatches) {
       const candidate = m[1];
+      const expanded = candidate.startsWith('~')
+        ? path.join(os.homedir(), candidate.slice(1))
+        : candidate;
+      if (path.isAbsolute(expanded) && fs.existsSync(expanded) && fs.statSync(expanded).isFile()) {
+        resolvedSet.add(expanded);
+        continue;
+      }
       const openHit = vscode.workspace.textDocuments.find(
-        (d) => d.uri.scheme === 'file' && (path.basename(d.uri.fsPath) === candidate || d.uri.fsPath.endsWith('/' + candidate))
+        (d) =>
+          d.uri.scheme === 'file' &&
+          (path.basename(d.uri.fsPath).toLowerCase() === path.basename(candidate).toLowerCase() ||
+            d.uri.fsPath.replace(/\\/g, '/').toLowerCase().endsWith('/' + candidate.replace(/\\/g, '/').toLowerCase()))
       );
       if (openHit) {
         resolvedSet.add(openHit.uri.fsPath);
-      } else if (wsRoot) {
-        const direct = path.resolve(wsRoot, candidate);
+        continue;
+      }
+      let found: string | null = null;
+      for (const base of [activeDir, wsRoot].filter(Boolean)) {
+        const direct = path.resolve(base, candidate);
         if (fs.existsSync(direct) && fs.statSync(direct).isFile()) {
-          resolvedSet.add(direct);
+          found = direct;
+          break;
         }
+      }
+      if (!found && activeDir) {
+        found = this.findFileInDirShallow(activeDir, candidate, 3);
+      }
+      if (!found && wsRoot) {
+        found = this.findFileInDirShallow(wsRoot, candidate, 4);
+      }
+      if (found) {
+        resolvedSet.add(found);
       }
     }
 
-    const result: NonNullable<EditorContext['attachedFiles']> = [];
-    for (const fsPath of Array.from(resolvedSet).slice(0, 3)) {
+    const attachedFiles: NonNullable<EditorContext['attachedFiles']> = [];
+    const attachedImages: ImageAttachment[] = [...existingImages];
+    const seenImageNames = new Set(attachedImages.map((im) => im.fileName.toLowerCase()));
+
+    for (const fsPath of Array.from(resolvedSet).slice(0, 6)) {
       if (!fs.existsSync(fsPath)) {
         continue;
       }
       try {
         const stat = fs.statSync(fsPath);
-        if (!stat.isFile() || stat.size > 60_000) {
+        if (!stat.isFile()) {
+          continue;
+        }
+        const ext = path.extname(fsPath).toLowerCase();
+        // Jika file yang di-mention adalah GAMBAR (.jpeg, .jpg, .png, .webp, .gif, .bmp) -> kirim sebagai ImageAttachment (bukan teks UTF-8!)
+        if (IMAGE_EXT_MIME[ext]) {
+          if (attachedImages.length < 4 && !seenImageNames.has(path.basename(fsPath).toLowerCase())) {
+            const img = this.readImageFileAsAttachment(fsPath);
+            if (img) {
+              attachedImages.push(img);
+              seenImageNames.add(img.fileName.toLowerCase());
+            }
+          }
+          continue;
+        }
+
+        if (attachedFiles.length >= 3 || stat.size > 200_000) {
           continue;
         }
         const openDoc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === fsPath);
-        const content = openDoc ? openDoc.getText() : fs.readFileSync(fsPath, 'utf-8');
+        const rawContent = openDoc ? openDoc.getText() : fs.readFileSync(fsPath, 'utf-8');
+        const content = rawContent.length > 60_000 ? rawContent.slice(0, 60_000) : rawContent;
         const rel = (wsRoot ? path.relative(wsRoot, fsPath) : path.basename(fsPath)).replace(/\\/g, '/');
-        result.push({
+        attachedFiles.push({
           fileName: path.basename(fsPath),
           relativePath: rel,
           filePath: fsPath,
@@ -935,7 +1037,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         // Lewati file yang tidak bisa dibaca
       }
     }
-    return result;
+    return { attachedFiles, attachedImages };
   }
 
   private async handleUserQuestion(
@@ -945,12 +1047,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     selectedSnippets: SelectedCodeSnippet[] = []
   ): Promise<void> {
     const baseCtx = this.callbacks.getEditorContext();
-    const attachedFiles = this.readAttachedFiles(attachedPaths, question);
+    const { attachedFiles, attachedImages } = this.resolveAttachedInputs(attachedPaths, question, images);
     const effectiveQuestion =
       question ||
       (selectedSnippets.length > 0
         ? 'Jelaskan potongan kode yang dipilih ini.'
-        : images.length > 0
+        : attachedImages.length > 0
           ? 'Analisis gambar terlampir'
           : '');
     const ctx: EditorContext = {
@@ -972,8 +1074,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (attachedFiles.length > 0) {
       tags.push(...attachedFiles.map((f) => `@${f.fileName}`));
     }
-    if (images.length > 0) {
-      tags.push(`${images.length} gambar`);
+    if (attachedImages.length > 0) {
+      tags.push(...attachedImages.map((im) => `@${im.fileName}`));
     }
     const contextTag =
       tags.length > 0
@@ -994,7 +1096,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       type: 'userMessage',
       text: safeDisplayQuestion,
       contextTag,
-      images: images.map((im) => ({ fileName: im.fileName, dataBase64: im.dataBase64 })),
+      images: attachedImages.map((im) => ({ fileName: im.fileName, dataBase64: im.dataBase64 })),
     });
     this.view?.webview.postMessage({ type: 'loading', value: true });
 
@@ -1002,7 +1104,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       const flagCfg = this.callbacks.getFlagConfig();
       const response: ChatResponse = await this.apiClient.chat(effectiveQuestion, ctx, override, {
         sessionId: this.sessionId,
-        images,
+        images: attachedImages,
         cacheThresholdMb: thresholdMb,
         engineMode: flagCfg.engineMode,
         onlineDocsEnabled: flagCfg.onlineDocsEnabled,
