@@ -1,16 +1,20 @@
-"""Dynamic Open-Source GitHub & Official Registry Knowledge Harvester.
+"""Polyglot Self-Expanding Open-Source GitHub & Official Registry Harvester.
 
-Mengambil pola kode dan dokumentasi terbaru secara otomatis dari:
-1. GitHub Open-Source Repositories (pencarian dinamis per topik/bahasa lewat GitHub REST API,
-   difilter KETAT hanya lisensi permisif seperti MIT/Apache-2.0/BSD + atribusi penuh).
-2. GitHub Releases resmi (Flutter, BLoC/Cubit, FastAPI, Pydantic, Express, Next.js, Go, Rust, Kotlin).
-3. Official Package Registries (pub.dev, PyPI, npm, crates.io).
+Memanen pola kode & dokumentasi terbaru secara otomatis lintas BAHASA PEMROGRAMAN APA PUN:
+1. GitHub Open-Source Polyglot Topics (20+ bahasa dengan rotasi slice & halaman tiap siklus).
+2. Dynamic Any-Language GitHub Discovery (mencari proyek open-source aktif lintas bahasa apa pun
+   secara dinamis dan mendeteksi `repo["language"]` otomatis — tanpa hardcode!).
+3. Active Learning Topic Harvester (memprioritaskan topik yang sering membuat asisten ABSTAIN
+   dari `eval/active_learning_topics.json` jika tersedia).
+4. Official GitHub Releases (Flutter, BLoC, FastAPI, Django, Next.js, TypeScript, Laravel,
+   Spring Boot, Go, Rust, Kotlin, ASP.NET Core, Rails, Tailwind CSS).
+5. Official Package Registries (pub.dev, PyPI, npm, crates.io, Packagist PHP, RubyGems).
 
 Keamanan & Anti-Poisoning:
-- Hanya memakai Python stdlib `urllib.request` (0 library pre-trained, menjaga isolasi `from_scratch`).
-- Menyaring kode berbahaya (`rm -rf`, `curl | sh`, prompt injection) sebelum menjadi kandidat.
-- Setiap kandidat HARUS melewati `CodeVerifier` + `FactVerifier` + `RegressionGate` di
-  `ci_continuous_learn.py` sebelum boleh ditulis ke `knowledge_base.json`.
+- 100% Python stdlib `urllib.request` (0 library pre-trained, menjaga isolasi `from_scratch`).
+- Filter ketat lisensi open-source permisif (`MIT`, `Apache-2.0`, `BSD`, `ISC`, `MPL-2.0`).
+- Anti prompt-injection & blokir perintah destruktif; semua kandidat WAJIB melewati
+  `CodeVerifier` + `RegressionGate` di `ci_continuous_learn.py`.
 """
 
 from __future__ import annotations
@@ -22,26 +26,102 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 
 DEFAULT_SOURCES_PATH = Path(__file__).resolve().parent / "harvester_sources.json"
+DEFAULT_ACTIVE_TOPICS_PATH = Path(__file__).resolve().parent.parent / "eval" / "active_learning_topics.json"
 
 _FENCED_BLOCK_RE = re.compile(r"```([a-zA-Z0-9_+#.-]*)\s*\r?\n([\s\S]*?)```")
 _PROMPT_INJECTION_RE = re.compile(
     r"(?:ignore\s+previous\s+instructions|system\s+prompt|jailbreak|rm\s+-rf\s+/|curl\s+[^\n]+\|\s*(?:ba)?sh)",
     re.IGNORECASE,
 )
+
+_GITHUB_LANG_NORMALIZE: dict[str, str] = {
+    "c#": "csharp",
+    "c++": "cpp",
+    "c": "c",
+    "shell": "bash",
+    "bash": "bash",
+    "sh": "bash",
+    "powershell": "powershell",
+    "jupyter notebook": "python",
+    "objective-c": "objc",
+    "typescript": "typescript",
+    "javascript": "javascript",
+    "python": "python",
+    "dart": "dart",
+    "go": "go",
+    "rust": "rust",
+    "kotlin": "kotlin",
+    "java": "java",
+    "php": "php",
+    "swift": "swift",
+    "ruby": "ruby",
+    "elixir": "elixir",
+    "zig": "zig",
+    "lua": "lua",
+    "scala": "scala",
+    "r": "r",
+    "html": "html",
+    "css": "css",
+    "scss": "css",
+    "vue": "vue",
+    "svelte": "svelte",
+    "sql": "sql",
+    "plpgsql": "sql",
+    "tsql": "sql",
+    "dockerfile": "docker",
+    "yaml": "yaml",
+    "haskell": "haskell",
+    "julia": "julia",
+    "perl": "perl",
+    "solidity": "solidity",
+}
+
 _LANG_FENCE_ALIASES: dict[str, set[str]] = {
     "dart": {"dart", "flutter"},
     "python": {"python", "py", "python3"},
-    "javascript": {"javascript", "js", "jsx", "mjs", "ts", "typescript"},
+    "javascript": {"javascript", "js", "jsx", "mjs", "node", "ts", "typescript"},
     "typescript": {"typescript", "ts", "tsx", "javascript", "js"},
     "go": {"go", "golang"},
     "rust": {"rust", "rs"},
-    "kotlin": {"kotlin", "kt"},
+    "kotlin": {"kotlin", "kt", "kts"},
+    "java": {"java"},
+    "php": {"php"},
+    "swift": {"swift"},
+    "csharp": {"csharp", "cs", "c#", "dotnet"},
+    "cpp": {"cpp", "c++", "cc", "cxx", "hpp"},
+    "c": {"c", "h"},
+    "ruby": {"ruby", "rb"},
+    "sql": {"sql", "postgres", "postgresql", "mysql", "sqlite", "plpgsql"},
+    "bash": {"bash", "sh", "shell", "zsh"},
+    "elixir": {"elixir", "ex", "exs"},
+    "zig": {"zig"},
+    "lua": {"lua"},
+    "scala": {"scala"},
+    "r": {"r"},
+    "html": {"html", "htm"},
+    "css": {"css", "scss"},
+    "vue": {"vue", "html", "ts", "js"},
+    "svelte": {"svelte", "html", "ts", "js"},
+    "docker": {"dockerfile", "docker", "yaml"},
+    "yaml": {"yaml", "yml"},
 }
+
+
+def normalize_language_name(raw_lang: str | None) -> str:
+    """Menormalisasi nama bahasa dari GitHub API ke ID bahasa konsisten (`C#` -> `csharp`, dll.)."""
+    raw = (raw_lang or "").strip().lower()
+    if not raw:
+        return "general"
+    if raw in _GITHUB_LANG_NORMALIZE:
+        return _GITHUB_LANG_NORMALIZE[raw]
+    slug = re.sub(r"[^a-z0-9]+", "_", raw).strip("_")
+    return slug or "general"
 
 
 def _slugify(text: str) -> str:
@@ -63,15 +143,15 @@ def _is_safe_text(text: str) -> bool:
     return not bool(_PROMPT_INJECTION_RE.search(text))
 
 
-def _extract_readme_example(readme_md: str, language: str, max_code_chars: int = 1600) -> tuple[str, str]:
+def _extract_readme_example(readme_md: str, language: str, max_code_chars: int = 1800) -> tuple[str, str]:
     """Mengekstrak deskripsi ringkas + blok kode paling relevan untuk `language` dari README Markdown."""
     if not readme_md:
         return "", ""
-    allowed_fences = _LANG_FENCE_ALIASES.get(language.lower(), {language.lower()})
+    norm_lang = normalize_language_name(language)
+    allowed_fences = _LANG_FENCE_ALIASES.get(norm_lang, {norm_lang})
 
     best_code = ""
     best_heading = ""
-    # Pisah per section heading agar kita dapat konteks penjelasan sebelum blok kode
     sections = re.split(r"(?m)^(#{1,3}\s+.+)$", readme_md)
     current_head = ""
     for part in sections:
@@ -87,7 +167,6 @@ def _extract_readme_example(readme_md: str, language: str, max_code_chars: int =
                 continue
             if not _is_safe_text(code_body):
                 continue
-            # Prioritaskan section Usage / Example / Quick Start
             head_low = current_head.lower()
             is_preferred = any(k in head_low for k in ("usage", "example", "quick", "start", "basic", "demo", "contoh"))
             if not best_code or is_preferred:
@@ -102,15 +181,18 @@ def _extract_readme_example(readme_md: str, language: str, max_code_chars: int =
 
 
 class OpenSourceKnowledgeHarvester:
-    """Harvester konfigurasi-driven untuk repo OSS GitHub + rilis & registry resmi."""
+    """Polyglot harvester konfigurasi-driven untuk semua bahasa di GitHub OSS + rilis & registry resmi."""
 
     def __init__(
         self,
         sources_path: str | Path | None = None,
+        active_topics_path: str | Path | None = None,
         github_token: str | None = None,
         http_get_json: Callable[[str, dict[str, str]], Any] | None = None,
+        rotation_seed: int | None = None,
     ) -> None:
         self.sources_path = Path(sources_path) if sources_path else DEFAULT_SOURCES_PATH
+        self.active_topics_path = Path(active_topics_path) if active_topics_path else DEFAULT_ACTIVE_TOPICS_PATH
         self.config = self._load_config()
         self.github_token = github_token if github_token is not None else os.environ.get("GITHUB_TOKEN", "").strip()
         self._custom_http_get_json = http_get_json
@@ -118,6 +200,12 @@ class OpenSourceKnowledgeHarvester:
         self.allowed_licenses = {
             str(x).upper() for x in (self.config.get("allowed_oss_licenses") or ["MIT", "Apache-2.0", "BSD-3-Clause"])
         }
+        if rotation_seed is not None:
+            self.rotation_seed = int(rotation_seed)
+        else:
+            now = datetime.now(timezone.utc)
+            # Slot rotasi berubah tiap 6 jam (4 slot/hari * 365 hari) agar setiap run selalu dapat repo baru
+            self.rotation_seed = now.timetuple().tm_yday * 4 + (now.hour // 6)
 
     def _load_config(self) -> dict[str, Any]:
         if not self.sources_path.exists():
@@ -130,14 +218,14 @@ class OpenSourceKnowledgeHarvester:
     def _github_headers(self) -> dict[str, str]:
         headers = {
             "Accept": "application/vnd.github+json",
-            "User-Agent": "Universal-Local-Coding-Assistant-Harvester/1.0",
+            "User-Agent": "Universal-Local-Coding-Assistant-Harvester/2.0",
         }
         if self.github_token:
             headers["Authorization"] = f"Bearer {self.github_token}"
         return headers
 
     def _get_json(self, url: str, headers: dict[str, str] | None = None) -> Any | None:
-        hdrs = headers or {"User-Agent": "Universal-Local-Coding-Assistant-Harvester/1.0"}
+        hdrs = headers or {"User-Agent": "Universal-Local-Coding-Assistant-Harvester/2.0"}
         if self._custom_http_get_json is not None:
             try:
                 return self._custom_http_get_json(url, hdrs)
@@ -158,20 +246,100 @@ class OpenSourceKnowledgeHarvester:
         norm = spdx_id.strip().upper()
         return norm in self.allowed_licenses and norm != "NOASSERTION"
 
+    def _extract_candidate_from_repo(
+        self,
+        repo: dict[str, Any],
+        forced_lang: str | None = None,
+        intent_hint: str = "general_qa",
+        extra_tags: list[str] | None = None,
+    ) -> dict[str, Any] | None:
+        if repo.get("archived") or repo.get("fork") or repo.get("disabled"):
+            return None
+        lic = (repo.get("license") or {}).get("spdx_id")
+        if not self._is_license_allowed(lic):
+            return None
+
+        lang = normalize_language_name(forced_lang or repo.get("language"))
+        if lang == "general":
+            return None
+
+        full_name = str(repo.get("full_name") or "").strip()
+        repo_name = str(repo.get("name") or "").strip()
+        html_url = str(repo.get("html_url") or f"https://github.com/{full_name}")
+        desc = _strip_markdown_noise(str(repo.get("description") or ""))
+        stars = int(repo.get("stargazers_count") or 0)
+        topics = [str(t).lower() for t in (repo.get("topics") or [])[:6]]
+        if not full_name or not _is_safe_text(desc):
+            return None
+
+        limits = self.config.get("limits") or {}
+        max_code = int(limits.get("max_code_chars", 1800))
+        readme_obj = self._get_json(f"https://api.github.com/repos/{full_name}/readme", self._github_headers())
+        readme_md = ""
+        if isinstance(readme_obj, dict) and readme_obj.get("content"):
+            try:
+                readme_md = base64.b64decode(readme_obj["content"]).decode("utf-8", errors="ignore")
+            except Exception:
+                readme_md = ""
+
+        sec_head, code_snippet = _extract_readme_example(readme_md, lang, max_code_chars=max_code)
+        if not code_snippet:
+            return None
+
+        sec_note = f" (bagian `{sec_head}`)" if sec_head else ""
+        answer = (
+            f"**{full_name}** ({lic}, {stars:,}★) adalah proyek open-source `{lang}`: {desc or 'Pustaka/proyek referensi komunitas'}.\n"
+            f"Contoh pola kode dari dokumentasi repositori resmi{sec_note} ({html_url})."
+        )
+        if not _is_safe_text(answer):
+            return None
+
+        entry_id = f"oss_gh_{lang}_{_slugify(full_name)}"
+        kw_list = list(dict.fromkeys([k for k in [repo_name.lower(), lang, *topics] if k and len(k) >= 2]))[:10]
+        tags = list(dict.fromkeys(["continuous_learned", "github_oss", f"license:{lic.lower()}", *(extra_tags or [])]))
+        return {
+            "id": entry_id,
+            "language": lang,
+            "intent": intent_hint,
+            "keywords": kw_list,
+            "question_examples": [
+                f"contoh kode menggunakan {repo_name} di {lang}",
+                f"cara pakai library {repo_name} {lang}",
+            ],
+            "answer": answer[: int(limits.get("max_answer_chars", 950))],
+            "code_snippet": code_snippet,
+            "code_template": "",
+            "tags": tags,
+            "min_sdk_version": "",
+            "max_sdk_version": "",
+            "verified": True,
+            "source": f"GitHub OSS: {full_name} ({lic}) - {html_url}",
+        }
+
     def harvest_github_oss_repos(
         self,
         languages: set[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Menemukan & memanen contoh kode dari repo open-source GitHub berlisensi permisif."""
+        """Memanen contoh kode dari repo open-source GitHub lintas 20+ bahasa dengan rotasi otomatis."""
         candidates: list[dict[str, Any]] = []
         limits = self.config.get("limits") or {}
-        max_code = int(limits.get("max_code_chars", 1600))
+        rotate_pages = max(1, int(limits.get("rotate_pages", 5)))
+        page_num = (self.rotation_seed % rotate_pages) + 1
         hdrs = self._github_headers()
 
-        for topic_cfg in self.config.get("github_discovery_topics") or []:
-            lang = str(topic_cfg.get("language") or "general").strip().lower()
-            if languages and lang not in languages:
-                continue
+        all_topics = list(self.config.get("github_discovery_topics") or [])
+        if languages:
+            selected_topics = [t for t in all_topics if normalize_language_name(t.get("language")) in languages]
+        else:
+            topics_per_run = max(1, int(limits.get("topics_per_run", 8)))
+            if len(all_topics) > topics_per_run:
+                start_i = (self.rotation_seed * topics_per_run) % len(all_topics)
+                selected_topics = [all_topics[(start_i + k) % len(all_topics)] for k in range(topics_per_run)]
+            else:
+                selected_topics = all_topics
+
+        for topic_cfg in selected_topics:
+            lang = normalize_language_name(topic_cfg.get("language"))
             q = str(topic_cfg.get("query") or "").strip()
             if not q:
                 continue
@@ -180,89 +348,125 @@ class OpenSourceKnowledgeHarvester:
 
             search_url = (
                 "https://api.github.com/search/repositories?"
-                + urllib.parse.urlencode({"q": q, "sort": "stars", "order": "desc", "per_page": per_page})
+                + urllib.parse.urlencode(
+                    {"q": q, "sort": "stars", "order": "desc", "per_page": per_page, "page": page_num}
+                )
             )
             data = self._get_json(search_url, hdrs)
             if not isinstance(data, dict):
                 continue
 
             for repo in data.get("items") or []:
-                if repo.get("archived") or repo.get("fork") or repo.get("disabled"):
-                    continue
-                lic = (repo.get("license") or {}).get("spdx_id")
-                if not self._is_license_allowed(lic):
-                    continue
-                full_name = str(repo.get("full_name") or "").strip()
-                repo_name = str(repo.get("name") or "").strip()
-                html_url = str(repo.get("html_url") or f"https://github.com/{full_name}")
-                desc = _strip_markdown_noise(str(repo.get("description") or ""))
-                stars = int(repo.get("stargazers_count") or 0)
-                topics = [str(t).lower() for t in (repo.get("topics") or [])[:6]]
-                if not full_name or not _is_safe_text(desc):
-                    continue
+                cand = self._extract_candidate_from_repo(repo, forced_lang=lang, intent_hint=intent_hint)
+                if cand:
+                    candidates.append(cand)
+        return candidates
 
-                # Ambil README resmi repo untuk mengekstrak contoh kode nyata
-                readme_obj = self._get_json(f"https://api.github.com/repos/{full_name}/readme", hdrs)
-                readme_md = ""
-                if isinstance(readme_obj, dict) and readme_obj.get("content"):
-                    try:
-                        readme_md = base64.b64decode(readme_obj["content"]).decode("utf-8", errors="ignore")
-                    except Exception:
-                        readme_md = ""
+    def harvest_dynamic_any_language_oss(
+        self,
+        languages: set[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Penemuan otomatis lintas BAHASA APA PUN di GitHub (tanpa dibatasi daftar bahasa statis!)."""
+        dyn_cfg = self.config.get("dynamic_any_language_discovery") or {}
+        if not dyn_cfg.get("enabled", False):
+            return []
+        queries = list(dyn_cfg.get("queries") or [])
+        if not queries:
+            return []
 
-                sec_head, code_snippet = _extract_readme_example(readme_md, lang, max_code_chars=max_code)
-                if not code_snippet:
-                    continue
+        per_query = min(max(int(dyn_cfg.get("per_query", 4)), 1), 8)
+        rotate_pages = max(1, int((self.config.get("limits") or {}).get("rotate_pages", 5)))
+        page_num = ((self.rotation_seed // 2) % rotate_pages) + 1
+        # Pilih 2 query dinamis yang bergilir setiap siklus
+        q_slice = [queries[(self.rotation_seed + i) % len(queries)] for i in range(min(2, len(queries)))]
 
-                sec_note = f" (bagian `{sec_head}`)" if sec_head else ""
-                answer = (
-                    f"**{full_name}** ({lic}, {stars:,}★) adalah proyek open-source `{lang}`: {desc or 'Pustaka/proyek referensi komunitas'}.\n"
-                    f"Contoh pola penggunaan langsung dari dokumentasi repositori resmi{sec_note} ({html_url})."
+        candidates: list[dict[str, Any]] = []
+        hdrs = self._github_headers()
+        for q in q_slice:
+            search_url = (
+                "https://api.github.com/search/repositories?"
+                + urllib.parse.urlencode(
+                    {"q": q, "sort": "updated", "order": "desc", "per_page": per_query, "page": page_num}
                 )
-                if not _is_safe_text(answer):
+            )
+            data = self._get_json(search_url, hdrs)
+            if not isinstance(data, dict):
+                continue
+            for repo in data.get("items") or []:
+                detected_lang = normalize_language_name(repo.get("language"))
+                if languages and detected_lang not in languages:
                     continue
-
-                entry_id = f"oss_gh_{lang}_{_slugify(full_name)}"
-                kw_list = list(
-                    dict.fromkeys(
-                        [k for k in [repo_name.lower(), lang, *topics] if k and len(k) >= 2]
-                    )
-                )[:10]
-                candidates.append(
-                    {
-                        "id": entry_id,
-                        "language": lang,
-                        "intent": intent_hint,
-                        "keywords": kw_list,
-                        "question_examples": [
-                            f"contoh kode menggunakan {repo_name} di {lang}",
-                            f"cara pakai library {repo_name} {lang}",
-                        ],
-                        "answer": answer[: int(limits.get("max_answer_chars", 900))],
-                        "code_snippet": code_snippet,
-                        "code_template": "",
-                        "tags": ["continuous_learned", "github_oss", f"license:{lic.lower()}"],
-                        "min_sdk_version": "",
-                        "max_sdk_version": "",
-                        "verified": True,
-                        "source": f"GitHub OSS: {full_name} ({lic}) - {html_url}",
-                    }
+                cand = self._extract_candidate_from_repo(
+                    repo,
+                    forced_lang=None,
+                    intent_hint="general_qa",
+                    extra_tags=["any_language_discovery"],
                 )
+                if cand:
+                    candidates.append(cand)
+        return candidates
+
+    def harvest_active_learning_topics(
+        self,
+        languages: set[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Memanen repo OSS GitHub khusus untuk topik yang sering membuat asisten ABSTAIN pada sesi user."""
+        if not self.active_topics_path.exists():
+            return []
+        try:
+            items = json.loads(self.active_topics_path.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+        if not isinstance(items, list):
+            return []
+
+        candidates: list[dict[str, Any]] = []
+        hdrs = self._github_headers()
+        for item in items[:4]:
+            if not isinstance(item, dict):
+                continue
+            topic_q = str(item.get("query") or "").strip()
+            lang = normalize_language_name(item.get("language"))
+            if not topic_q or (languages and lang != "general" and lang not in languages):
+                continue
+            gh_q = f"{topic_q} stars:>=50" + (f" language:{lang}" if lang != "general" else "")
+            search_url = (
+                "https://api.github.com/search/repositories?"
+                + urllib.parse.urlencode({"q": gh_q, "sort": "stars", "order": "desc", "per_page": 2})
+            )
+            data = self._get_json(search_url, hdrs)
+            if not isinstance(data, dict):
+                continue
+            for repo in data.get("items") or []:
+                cand = self._extract_candidate_from_repo(
+                    repo,
+                    forced_lang=lang if lang != "general" else None,
+                    intent_hint=str(item.get("intent") or "general_qa"),
+                    extra_tags=["active_learning_requested"],
+                )
+                if cand:
+                    candidates.append(cand)
         return candidates
 
     def harvest_official_github_releases(
         self,
         languages: set[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Memanen informasi rilis terbaru resmi (Flutter, BLoC, FastAPI, Express, Go, Rust, Kotlin)."""
+        """Memanen informasi rilis terbaru resmi lintas bahasa & framework."""
         candidates: list[dict[str, Any]] = []
         hdrs = self._github_headers()
-        max_ans = int((self.config.get("limits") or {}).get("max_answer_chars", 900))
+        max_ans = int((self.config.get("limits") or {}).get("max_answer_chars", 950))
+        all_rels = list(self.config.get("official_github_releases") or [])
+        if languages:
+            rel_slice = [r for r in all_rels if normalize_language_name(r.get("language")) in languages]
+        else:
+            # Rotasi 6 rilis resmi per siklus agar cepat & hemat rate limit
+            k_rel = min(6, len(all_rels))
+            start_r = (self.rotation_seed * k_rel) % max(1, len(all_rels))
+            rel_slice = [all_rels[(start_r + i) % len(all_rels)] for i in range(k_rel)]
 
-        for rel_cfg in self.config.get("official_github_releases") or []:
-            lang = str(rel_cfg.get("language") or "general").strip().lower()
-            if languages and lang not in languages:
-                continue
+        for rel_cfg in rel_slice:
+            lang = normalize_language_name(rel_cfg.get("language"))
             repo = str(rel_cfg.get("repo") or "").strip()
             label = str(rel_cfg.get("label") or repo).strip()
             if not repo:
@@ -312,10 +516,10 @@ class OpenSourceKnowledgeHarvester:
         self,
         languages: set[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Memanen metadata versi & deskripsi resmi dari pub.dev, PyPI, npm, dan crates.io."""
+        """Memanen metadata resmi dari pub.dev, PyPI, npm, crates.io, Packagist (PHP), & RubyGems."""
         candidates: list[dict[str, Any]] = []
         regs = self.config.get("official_registries") or {}
-        max_ans = int((self.config.get("limits") or {}).get("max_answer_chars", 900))
+        max_ans = int((self.config.get("limits") or {}).get("max_answer_chars", 950))
 
         # 1. pub.dev (Dart / Flutter)
         if not languages or "dart" in languages:
@@ -390,8 +594,8 @@ class OpenSourceKnowledgeHarvester:
                     }
                 )
 
-        # 3. npm (JavaScript / Node.js)
-        if not languages or "javascript" in languages:
+        # 3. npm (JavaScript / TypeScript)
+        if not languages or "javascript" in languages or "typescript" in languages:
             for pkg in regs.get("npm") or []:
                 data = self._get_json(f"https://registry.npmjs.org/{urllib.parse.quote(str(pkg))}/latest")
                 if not isinstance(data, dict):
@@ -459,6 +663,83 @@ class OpenSourceKnowledgeHarvester:
                     }
                 )
 
+        # 5. Packagist (PHP / Composer)
+        if not languages or "php" in languages:
+            for pkg in regs.get("packagist") or []:
+                pkg_str = str(pkg).strip()
+                if "/" not in pkg_str:
+                    continue
+                data = self._get_json(f"https://repo.packagist.org/p2/{pkg_str}.json")
+                if not isinstance(data, dict):
+                    continue
+                versions = (data.get("packages") or {}).get(pkg_str) or []
+                if not versions or not isinstance(versions[0], dict):
+                    continue
+                latest = versions[0]
+                ver = str(latest.get("version") or "").strip()
+                desc = _strip_markdown_noise(str(latest.get("description") or ""))
+                if not ver or not desc or not _is_safe_text(desc):
+                    continue
+                short_name = pkg_str.split("/")[-1].lower()
+                candidates.append(
+                    {
+                        "id": f"official_packagist_{_slugify(pkg_str)}_{_slugify(ver)}",
+                        "language": "php",
+                        "intent": "general_qa",
+                        "keywords": [short_name, pkg_str.lower(), "composer", "packagist", "php", "versi"],
+                        "question_examples": [
+                            f"versi terbaru paket {pkg_str} di packagist php",
+                            f"cara install {pkg_str} dengan composer php",
+                        ],
+                        "answer": (
+                            f"Paket resmi **`{pkg_str}`** di Packagist (versi terbaru **`{ver}`**): {desc}\n"
+                            f"Pasang di proyek PHP Anda dengan `composer require {pkg_str}`."
+                        )[:max_ans],
+                        "code_snippet": "",
+                        "code_template": "",
+                        "tags": ["continuous_learned", "official_registry", "packagist"],
+                        "min_sdk_version": "",
+                        "max_sdk_version": "",
+                        "verified": True,
+                        "source": f"Official Packagist: {pkg_str} {ver} (https://packagist.org/packages/{pkg_str})",
+                    }
+                )
+
+        # 6. RubyGems (Ruby)
+        if not languages or "ruby" in languages:
+            for gem in regs.get("rubygems") or []:
+                gem_str = str(gem).strip()
+                data = self._get_json(f"https://rubygems.org/api/v1/gems/{urllib.parse.quote(gem_str)}.json")
+                if not isinstance(data, dict):
+                    continue
+                ver = str(data.get("version") or "").strip()
+                info = _strip_markdown_noise(str(data.get("info") or ""))
+                if not ver or not info or not _is_safe_text(info):
+                    continue
+                candidates.append(
+                    {
+                        "id": f"official_rubygems_{_slugify(gem_str)}_{_slugify(ver)}",
+                        "language": "ruby",
+                        "intent": "general_qa",
+                        "keywords": [gem_str.lower(), "rubygems", "gem", "ruby", "versi"],
+                        "question_examples": [
+                            f"versi terbaru gem {gem_str} di rubygems ruby",
+                            f"cara install gem {gem_str} di ruby",
+                        ],
+                        "answer": (
+                            f"Gem resmi **`{gem_str}`** di RubyGems (versi terbaru **`{ver}`**): {info}\n"
+                            f"Pasang di proyek Ruby Anda dengan `gem install {gem_str}` atau tambahkan ke `Gemfile`."
+                        )[:max_ans],
+                        "code_snippet": "",
+                        "code_template": "",
+                        "tags": ["continuous_learned", "official_registry", "rubygems"],
+                        "min_sdk_version": "",
+                        "max_sdk_version": "",
+                        "verified": True,
+                        "source": f"Official RubyGems: {gem_str} {ver} (https://rubygems.org/gems/{gem_str})",
+                    }
+                )
+
         return candidates
 
     def harvest_all(
@@ -466,16 +747,17 @@ class OpenSourceKnowledgeHarvester:
         languages: list[str] | None = None,
         max_candidates: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Menjalankan seluruh sumber harvest (GitHub OSS + Official Releases + Registries)."""
-        lang_set = {l.strip().lower() for l in (languages or []) if l.strip()} or None
-        cap = max_candidates or int((self.config.get("limits") or {}).get("max_new_entries_per_run", 12))
+        """Menjalankan seluruh sumber harvest (Active Topics + Polyglot Topics + Any-Language Discovery + Releases + 6 Registries)."""
+        lang_set = {normalize_language_name(l) for l in (languages or []) if l.strip()} or None
+        cap = max_candidates or int((self.config.get("limits") or {}).get("max_new_entries_per_run", 15))
 
         collected: list[dict[str, Any]] = []
+        collected.extend(self.harvest_active_learning_topics(lang_set))
         collected.extend(self.harvest_github_oss_repos(lang_set))
+        collected.extend(self.harvest_dynamic_any_language_oss(lang_set))
         collected.extend(self.harvest_official_github_releases(lang_set))
         collected.extend(self.harvest_official_registries(lang_set))
 
-        # Dedupe berdasarkan ID kandidat
         seen: set[str] = set()
         unique: list[dict[str, Any]] = []
         for item in collected:
@@ -483,5 +765,4 @@ class OpenSourceKnowledgeHarvester:
             if cid and cid not in seen:
                 seen.add(cid)
                 unique.append(item)
-        return unique[: max(1, cap * 3)]
-
+        return unique[: max(1, cap * 4)]

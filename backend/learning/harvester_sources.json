@@ -1,6 +1,6 @@
 {
-  "version": "1.0",
-  "description": "Konfigurasi dinamis sumber pembelajaran otomatis (GitHub Open-Source berlisensi permisif + situs/registry resmi). Tambah topik/repo di sini tanpa mengubah kode Python.",
+  "version": "2.0",
+  "description": "Konfigurasi Polyglot Self-Expanding Harvester: 20+ bahasa pemrograman + penemuan dinamis repo open-source bahasa apa pun di GitHub + 6 registry & rilis resmi. Rotasi halaman & slice otomatis setiap siklus.",
   "allowed_oss_licenses": [
     "MIT",
     "Apache-2.0",
@@ -12,66 +12,79 @@
     "Unlicense"
   ],
   "limits": {
-    "max_new_entries_per_run": 12,
+    "max_new_entries_per_run": 15,
+    "topics_per_run": 8,
+    "rotate_pages": 5,
     "min_answer_chars": 45,
-    "max_answer_chars": 900,
-    "max_code_chars": 1600,
+    "max_answer_chars": 950,
+    "max_code_chars": 1800,
     "request_timeout_seconds": 12
   },
+  "dynamic_any_language_discovery": {
+    "enabled": true,
+    "per_query": 4,
+    "queries": [
+      "stars:>=2000 archived:false topic:framework",
+      "stars:>=1500 archived:false topic:api",
+      "stars:>=1200 archived:false topic:cli",
+      "stars:>=1000 archived:false topic:library",
+      "stars:>=1000 archived:false topic:backend",
+      "stars:>=1000 archived:false topic:frontend",
+      "stars:>=1000 archived:false topic:mobile",
+      "stars:>=1000 archived:false topic:database"
+    ]
+  },
   "github_discovery_topics": [
-    {
-      "language": "dart",
-      "query": "topic:flutter topic:bloc language:dart stars:>=300",
-      "intent_hint": "create_ui",
-      "per_page": 4
-    },
-    {
-      "language": "python",
-      "query": "topic:fastapi language:python stars:>=500",
-      "intent_hint": "http_request",
-      "per_page": 4
-    },
-    {
-      "language": "javascript",
-      "query": "topic:nodejs topic:express language:javascript stars:>=500",
-      "intent_hint": "http_request",
-      "per_page": 4
-    },
-    {
-      "language": "go",
-      "query": "topic:golang topic:rest-api language:go stars:>=500",
-      "intent_hint": "http_request",
-      "per_page": 3
-    },
-    {
-      "language": "rust",
-      "query": "topic:rust topic:async language:rust stars:>=500",
-      "intent_hint": "concurrency",
-      "per_page": 3
-    },
-    {
-      "language": "kotlin",
-      "query": "topic:jetpack-compose language:kotlin stars:>=400",
-      "intent_hint": "create_ui",
-      "per_page": 3
-    }
+    { "language": "dart", "query": "topic:flutter topic:bloc language:dart stars:>=200", "intent_hint": "create_ui", "per_page": 3 },
+    { "language": "dart", "query": "topic:flutter language:dart stars:>=800", "intent_hint": "create_ui", "per_page": 3 },
+    { "language": "python", "query": "topic:fastapi language:python stars:>=400", "intent_hint": "http_request", "per_page": 3 },
+    { "language": "python", "query": "topic:django language:python stars:>=800", "intent_hint": "database", "per_page": 3 },
+    { "language": "typescript", "query": "topic:nextjs language:typescript stars:>=800", "intent_hint": "create_ui", "per_page": 3 },
+    { "language": "typescript", "query": "topic:nestjs language:typescript stars:>=500", "intent_hint": "http_request", "per_page": 3 },
+    { "language": "javascript", "query": "topic:nodejs topic:express language:javascript stars:>=400", "intent_hint": "http_request", "per_page": 3 },
+    { "language": "javascript", "query": "topic:react language:javascript stars:>=1000", "intent_hint": "create_ui", "per_page": 3 },
+    { "language": "php", "query": "topic:laravel language:php stars:>=500", "intent_hint": "http_request", "per_page": 3 },
+    { "language": "php", "query": "topic:php language:php stars:>=800", "intent_hint": "general_qa", "per_page": 3 },
+    { "language": "java", "query": "topic:spring-boot language:java stars:>=500", "intent_hint": "http_request", "per_page": 3 },
+    { "language": "kotlin", "query": "topic:jetpack-compose language:kotlin stars:>=300", "intent_hint": "create_ui", "per_page": 3 },
+    { "language": "kotlin", "query": "topic:ktor language:kotlin stars:>=200", "intent_hint": "http_request", "per_page": 3 },
+    { "language": "swift", "query": "topic:swiftui language:swift stars:>=500", "intent_hint": "create_ui", "per_page": 3 },
+    { "language": "go", "query": "topic:golang topic:rest-api language:go stars:>=400", "intent_hint": "http_request", "per_page": 3 },
+    { "language": "rust", "query": "topic:rust topic:async language:rust stars:>=400", "intent_hint": "concurrency", "per_page": 3 },
+    { "language": "csharp", "query": "topic:dotnet topic:aspnet-core language:csharp stars:>=400", "intent_hint": "http_request", "per_page": 3 },
+    { "language": "cpp", "query": "topic:cpp language:cpp stars:>=1500", "intent_hint": "general_qa", "per_page": 3 },
+    { "language": "c", "query": "topic:c language:c stars:>=1500", "intent_hint": "general_qa", "per_page": 3 },
+    { "language": "ruby", "query": "topic:rails language:ruby stars:>=500", "intent_hint": "http_request", "per_page": 3 },
+    { "language": "sql", "query": "topic:postgresql topic:sql stars:>=500", "intent_hint": "database", "per_page": 3 },
+    { "language": "bash", "query": "topic:bash topic:shell language:shell stars:>=800", "intent_hint": "general_qa", "per_page": 3 },
+    { "language": "elixir", "query": "topic:phoenix language:elixir stars:>=300", "intent_hint": "concurrency", "per_page": 3 },
+    { "language": "zig", "query": "topic:zig language:zig stars:>=300", "intent_hint": "general_qa", "per_page": 3 },
+    { "language": "css", "query": "topic:tailwindcss stars:>=1000", "intent_hint": "create_ui", "per_page": 3 }
   ],
   "official_github_releases": [
     { "repo": "flutter/flutter", "language": "dart", "label": "Flutter SDK Official" },
     { "repo": "felangel/bloc", "language": "dart", "label": "Flutter BLoC / Cubit Official" },
     { "repo": "fastapi/fastapi", "language": "python", "label": "FastAPI Official" },
+    { "repo": "django/django", "language": "python", "label": "Django Official" },
     { "repo": "pydantic/pydantic", "language": "python", "label": "Pydantic Official" },
     { "repo": "expressjs/express", "language": "javascript", "label": "Express.js Official" },
-    { "repo": "vercel/next.js", "language": "javascript", "label": "Next.js Official" },
+    { "repo": "vercel/next.js", "language": "typescript", "label": "Next.js Official" },
+    { "repo": "microsoft/TypeScript", "language": "typescript", "label": "TypeScript Official" },
+    { "repo": "laravel/framework", "language": "php", "label": "Laravel Official" },
+    { "repo": "spring-projects/spring-boot", "language": "java", "label": "Spring Boot Official" },
     { "repo": "golang/go", "language": "go", "label": "Go Official" },
     { "repo": "rust-lang/rust", "language": "rust", "label": "Rust Official" },
-    { "repo": "JetBrains/kotlin", "language": "kotlin", "label": "Kotlin Official" }
+    { "repo": "JetBrains/kotlin", "language": "kotlin", "label": "Kotlin Official" },
+    { "repo": "dotnet/aspnetcore", "language": "csharp", "label": "ASP.NET Core Official" },
+    { "repo": "rails/rails", "language": "ruby", "label": "Ruby on Rails Official" },
+    { "repo": "tailwindlabs/tailwindcss", "language": "css", "label": "Tailwind CSS Official" }
   ],
   "official_registries": {
-    "pub_dev": ["flutter_bloc", "dio", "go_router", "equatable"],
-    "pypi": ["fastapi", "pydantic", "pytest", "httpx"],
-    "npm": ["express", "zod", "vite"],
-    "crates_io": ["tokio", "serde", "axum"]
+    "pub_dev": ["flutter_bloc", "dio", "go_router", "equatable", "riverpod", "freezed"],
+    "pypi": ["fastapi", "pydantic", "pytest", "httpx", "django", "sqlalchemy"],
+    "npm": ["express", "zod", "vite", "next", "tailwindcss", "prisma"],
+    "crates_io": ["tokio", "serde", "axum", "clap", "reqwest"],
+    "packagist": ["laravel/framework", "guzzlehttp/guzzle", "symfony/console"],
+    "rubygems": ["rails", "sinatra", "rspec"]
   }
 }
-
