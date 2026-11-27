@@ -217,6 +217,7 @@ class BrainManager:
                     "intent": intent or "general_qa",
                     "topic": topic or "general",
                     "has_code": bool(code_snippet.strip()),
+                    "code_excerpt": (code_snippet or "")[:1200],
                     "files": [f.get("fileName") for f in (attached_files or []) if f.get("fileName")],
                     "images": [img.get("file_name") for img in (saved_images or [])],
                 }
@@ -273,6 +274,11 @@ class BrainManager:
         """Mengembalikan ringkasan memori sesi untuk dipakai sebagai konteks follow-up."""
         session = self.load_session(session_id)
         recent_msgs = session.get("messages", [])[-5:]
+        last_code_excerpt = ""
+        for m in reversed(recent_msgs):
+            if m.get("code_excerpt"):
+                last_code_excerpt = str(m["code_excerpt"])
+                break
         return {
             "session_id": session["session_id"],
             "title": session.get("title", "Sesi Baru"),
@@ -280,6 +286,7 @@ class BrainManager:
             "last_language": session.get("last_language"),
             "last_topic": session.get("last_topic"),
             "last_intent": session.get("last_intent"),
+            "last_code_excerpt": last_code_excerpt,
             "current_dir": session.get("current_dir"),
             "reference_projects": session.get("reference_projects", [])[:5],
             "recent_files": session.get("recent_files", [])[:5],
