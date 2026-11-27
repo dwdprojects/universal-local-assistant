@@ -6,7 +6,9 @@ from learning.feedback import FeedbackManager
 from learning.interaction_log import InteractionLogDB
 from learning.learner import SelfLearner
 from learning.promotion_gate import PromotionGate
+from learning.remote_sync import RemoteKnowledgeSyncer, merge_remote_kb_data
 from learning.scheduler import LearningScheduler
+from learning.web_harvester import OpenSourceKnowledgeHarvester
 
 __all__ = [
     "InteractionLogDB",
@@ -16,5 +18,8 @@ __all__ = [
     "SelfLearner",
     "ActiveLearner",
     "LearningScheduler",
+    "OpenSourceKnowledgeHarvester",
+    "RemoteKnowledgeSyncer",
+    "merge_remote_kb_data",
 ]
 

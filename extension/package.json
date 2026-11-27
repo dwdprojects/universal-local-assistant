@@ -200,6 +200,10 @@
       {
         "command": "universalAssistant.toggleBrainMode",
         "title": "Universal Assistant: Toggle Brain Mode (from_scratch / local_llm)"
+      },
+      {
+        "command": "universalAssistant.pullRemoteKnowledge",
+        "title": "Universal Assistant: Pull Latest Knowledge from GitHub"
       }
     ],
     "configuration": {
@@ -210,6 +214,11 @@
           "enum": ["from_scratch", "local_llm"],
           "default": "from_scratch",
           "description": "Mode otak utama: from_scratch (default, 0% model pre-trained, 0% jaringan AI, grounding + abstain ketat) atau local_llm (opt-in, memakai LLM open-weight lokal via Ollama / llama.cpp di atas bukti terindeks)."
+        },
+        "universalAssistant.autoPullKnowledgeOnStart": {
+          "type": "boolean",
+          "default": false,
+          "description": "Otomatis menarik update pengetahuan terverifikasi hasil GitHub Actions dari remote GitHub saat VS Code / backend dibuka (non-destruktif, tidak menimpa entri lokal Anda)."
         },
         "universalAssistant.backendUrl": {
           "type": "string",

@@ -1401,6 +1401,54 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
+  const doPullRemoteKnowledge = async (silent = false): Promise<void> => {
+    try {
+      const runPull = async () => {
+        const res = await apiClient.pullRemoteKnowledge('origin', 'main');
+        const msg =
+          res.added_count > 0 || res.updated_count > 0
+            ? `Pengetahuan GitHub (${res.remote}) tersinkron: +${res.added_count} entri baru, ${res.updated_count} diperbarui (total ${res.total_entries} entri).`
+            : `Pengetahuan lokal sudah paling mutakhir terhadap ${res.remote || 'origin/main'} (total ${res.total_entries} entri).`;
+        outputChannel.appendLine(`[REMOTE-PULL] ${msg}`);
+        if (!silent || res.added_count > 0 || res.updated_count > 0) {
+          vscode.window.showInformationMessage(msg);
+        }
+        if (!silent) {
+          const ciNote = res.latest_ci_run?.run_at
+            ? `\n- **Siklus GitHub Actions terakhir**: \`${res.latest_ci_run.run_at}\` (+${res.latest_ci_run.promoted_count ?? 0} entri terverifikasi)`
+            : '';
+          const addedPreview =
+            res.added_ids && res.added_ids.length > 0
+              ? `\n\n**Entri Baru Ditambahkan (Non-Destruktif):**\n${res.added_ids.slice(0, 10).map((id) => `- \`${id}\``).join('\n')}`
+              : '';
+          await sidebarProvider.postAssistantCard({
+            title: 'Sinkronisasi Pengetahuan dari GitHub',
+            answer: `${msg}${ciNote}${addedPreview}`,
+            meta: `Remote: ${res.remote || 'origin/main'} • Total KB: ${res.total_entries}`,
+          });
+        }
+        await sidebarProvider.syncLiveStatus();
+      };
+
+      if (silent) {
+        await runPull();
+      } else {
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: 'Universal Assistant: Menarik pengetahuan terverifikasi terbaru dari GitHub...',
+            cancellable: false,
+          },
+          runPull
+        );
+      }
+    } catch (err) {
+      if (!silent) {
+        await handleApiError(err);
+      }
+    }
+  };
+
   // --- Sidebar Webview Provider ---
   const sidebarProvider = new SidebarProvider(
     context.extensionUri,
@@ -1769,6 +1817,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('universalAssistant.toggleBrainMode', async () => {
       await doToggleBrainMode();
+    }),
+    vscode.commands.registerCommand('universalAssistant.pullRemoteKnowledge', async () => {
+      await doPullRemoteKnowledge(false);
     })
   );
 
@@ -1908,6 +1959,12 @@ export function activate(context: vscode.ExtensionContext): void {
       await backendManager.startServer();
     }
     await sidebarProvider.syncLiveStatus();
+    const autoPull = vscode.workspace
+      .getConfiguration('universalAssistant')
+      .get<boolean>('autoPullKnowledgeOnStart', false);
+    if (autoPull && backendManager.getState() === 'running') {
+      void doPullRemoteKnowledge(true);
+    }
   })();
 }
 

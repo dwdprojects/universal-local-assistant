@@ -28,6 +28,7 @@ from flask_cors import CORS
 from jinja2 import TemplateNotFound
 
 from accuracy import ConfidenceCalibrator, EvidenceGrounder, HybridRetriever
+from accuracy.context_resolver import ConversationContextResolver
 from brain import BrainProviderRegistry, FromScratchProvider
 from brain_manager import BrainManager
 from browser_agent import (
@@ -60,6 +61,7 @@ from learning import (
     PromotionGate,
     SelfLearner,
 )
+from learning.remote_sync import RemoteKnowledgeSyncer
 from local_llm_client import LocalOllamaClient, is_casual_conversation
 from local_utilities import try_answer_local_utility
 from nlp_engine import NLPEngine
@@ -68,6 +70,11 @@ from os_navigator import OSNavigator
 from package_scanner import PackageScanner
 from remote_llm_client import OpenAICompatibleLLMClient, probe_local_llm_providers
 from sdk_scanner import SDKScanner
+from snippet_editor import (
+    is_edit_selection_request,
+    try_edit_file_content,
+    try_edit_selected_snippets,
+)
 from system_profiler import SystemProfiler
 from task_executor import TaskExecutor
 from template_engine import TemplateEngine
@@ -137,7 +144,9 @@ def create_app(
 
     # Accuracy Engine + Verification Layer + True Self-Learning Loop + BrainProvider Registry
     hybrid_retriever = HybridRetriever(kb, db)
+    context_resolver = ConversationContextResolver()
     evidence_grounder = EvidenceGrounder(templates)
+    remote_syncer = RemoteKnowledgeSyncer(BASE_DIR.parent, kb)
     calibrator = ConfidenceCalibrator(state_path=effective_data_dir / "calibration.json")
     code_verifier = CodeVerifier(timeout_seconds=8)
     fact_verifier = FactVerifier(db)
@@ -219,6 +228,8 @@ def create_app(
         "version_tracker": version_tracker,
         "executor": executor,
         "hybrid_retriever": hybrid_retriever,
+        "context_resolver": context_resolver,
+        "remote_syncer": remote_syncer,
         "evidence_grounder": evidence_grounder,
         "calibrator": calibrator,
         "code_verifier": code_verifier,
@@ -867,7 +878,7 @@ def create_app(
             wants_explicit_web = bool(re.search(r"\b(cari di web|browsing|dokumentasi online|web search|google)\b", msg_l))
             skip_web_search = (
                 resp_intent_early in (
-                    "image_analysis", "inspect_file", "casual_chat", "os_navigation",
+                    "image_analysis", "inspect_file", "edit_selection", "casual_chat", "os_navigation",
                     "system_info", "create_files", "create_structure",
                     "browser_audit", "browser_recordings", "coding_agent",
                     "local_math", "local_utility",
@@ -1623,8 +1634,105 @@ def create_app(
                     }
                 )
 
-        # Jalur Analisis Potongan Kode Terpilih dari Editor (Ctrl+L -> file.py#L2000-2008)
+        # Jalur Edit / Analisis Potongan Kode Terpilih dari Editor (Ctrl+L -> file.py#L2000-2008)
         if selected_snippets:
+            # 1. Cek terlebih dahulu apakah user meminta EDIT langsung (mis. "ubah X menjadi Y", "hapus X")
+            direct_edit = try_edit_selected_snippets(message, selected_snippets)
+            if direct_edit is not None:
+                edit_lang = direct_edit["language"]
+                code_check = code_verifier.verify(direct_edit["code"], edit_lang)
+                ver_status = "unverified" if code_check.status == "failed" else "verified"
+                return _finalize_and_record(
+                    {
+                        "status": "ok",
+                        "needs_clarification": False,
+                        "abstained": False,
+                        "can_learn": False,
+                        "verified_status": ver_status,
+                        "confidence": round(min(1.0, float(direct_edit["similarity"]) / 100.0), 4),
+                        "answer": direct_edit["answer"],
+                        "code": direct_edit["code"],
+                        "code_language": edit_lang,
+                        "verification": {"code": code_check.to_dict()},
+                        "proposed_change": {
+                            "suggested_file_name": direct_edit["file_name"],
+                            "explicit_target_file": direct_edit["file_path"] or None,
+                            "action_hint": "modify",
+                            "replace_full": bool(direct_edit["spliced_full_file"]),
+                            "language": edit_lang,
+                            "active_file_path": direct_edit["file_path"] or None,
+                        },
+                        "sources": [
+                            {
+                                "type": "snippet_editor",
+                                "label": f"Sumber: Local Snippet Direct Editor ({direct_edit['ref_tag']}, match={direct_edit['match_mode']})",
+                                "sdk_version": None,
+                                "score": 1.0,
+                            }
+                        ],
+                        "deprecated_warnings": [],
+                        "version_info": {"installed_sdk_version": None, "compatible": True},
+                        "analysis": {
+                            "language": edit_lang,
+                            "language_confidence": 0.99,
+                            "language_source": "selected_snippet",
+                            "intent": "edit_selection",
+                            "intent_confidence": 0.99,
+                            "topic": "code_edit",
+                            "extracted_vars": analysis.extracted_vars,
+                            "best_score": 1.0,
+                        },
+                    }
+                )
+
+            # 2. Jika user meminta edit bebas pada potongan terpilih tetapi belum cocok pola deterministik
+            if is_edit_selection_request(message):
+                first_sn = selected_snippets[0]
+                sn_lang = str(first_sn.get("languageId") or analysis.language or "plaintext")
+                sn_name = str(first_sn.get("fileName") or "file")
+                sn_s = int(first_sn.get("startLine") or 1)
+                sn_e = int(first_sn.get("endLine") or sn_s)
+                ref_lbl = f"{sn_name}#L{sn_s}" + (f"-{sn_e}" if sn_e > sn_s else "")
+                return _finalize_and_record(
+                    {
+                        "status": "ok",
+                        "needs_clarification": False,
+                        "abstained": False,
+                        "can_learn": False,
+                        "verified_status": "unverified",
+                        "confidence": 0.45,
+                        "answer": (
+                            f"Saya mendeteksi perintah **edit** untuk potongan **`{ref_lbl}`**, tetapi teks target tidak ditemukan "
+                            f"secara persis/mirip di dalam baris terpilih.\n\n"
+                            f"- Untuk edit cepat di mode **`from_scratch`**, gunakan format eksplisit: `ubah <teks lama> menjadi <teks baru>` atau `hapus <teks>`.\n"
+                            f"- Untuk refactor bebas / perubahan struktur kompleks, aktifkan **`LocalLLMProvider` (`local_llm`)** atau mode **`Ollama`**."
+                        ),
+                        "code": "",
+                        "code_language": sn_lang,
+                        "proposed_change": None,
+                        "sources": [
+                            {
+                                "type": "selected_snippet",
+                                "label": f"Sumber: Potongan Kode Terpilih ({ref_lbl})",
+                                "sdk_version": None,
+                                "score": 0.5,
+                            }
+                        ],
+                        "deprecated_warnings": [],
+                        "version_info": {"installed_sdk_version": None, "compatible": True},
+                        "analysis": {
+                            "language": sn_lang,
+                            "language_confidence": 0.95,
+                            "language_source": "selected_snippet",
+                            "intent": "edit_selection",
+                            "intent_confidence": 0.95,
+                            "topic": "code_edit",
+                            "extracted_vars": analysis.extracted_vars,
+                            "best_score": 0.5,
+                        },
+                    }
+                )
+
             sel_text_all = "\n".join(str(s.get("content") or "") for s in selected_snippets)
             sel_err = error_analyzer.analyze_text(f"{message}\n{sel_text_all}")
             sel_analysis = analyze_selected_snippets(message, selected_snippets)
@@ -1713,13 +1821,16 @@ def create_app(
                 error_hit=error_diagnosis,
             )
 
-        # 3b. Jika user bertanya tentang "file ini" tanpa @mention tapi ada file aktif di VS Code, muat kontennya aman
+        # 3b. Jika user bertanya tentang "file ini" atau memberi perintah edit langsung pada file aktif VS Code, muat kontennya aman
         if (
             not primary_attached
             and context.get("filePath")
-            and re.search(
-                r"\b(file\s+ini|kode\s+ini|codingan\s+ini|berapa\s+(?:line|baris)|jumlah\s+(?:line|baris)|line\s+code|baris\s+kode|baris\s+\d+|line\s+\d+)\b",
-                msg_l,
+            and (
+                is_edit_selection_request(message)
+                or re.search(
+                    r"\b(file\s+ini|kode\s+ini|codingan\s+ini|berapa\s+(?:line|baris)|jumlah\s+(?:line|baris)|line\s+code|baris\s+kode|baris\s+\d+|line\s+\d+)\b",
+                    msg_l,
+                )
             )
         ):
             active_fp = Path(str(context["filePath"]))
@@ -1770,6 +1881,61 @@ def create_app(
                             "intent": "inspect_file",
                             "intent_confidence": 0.98,
                             "topic": "file_inspection",
+                            "extracted_vars": analysis.extracted_vars,
+                            "best_score": 1.0,
+                        },
+                    }
+                )
+
+        # Jalur Edit Langsung Deterministik pada File Terlampir (@mention / drag-drop) — semua bahasa!
+        if primary_attached and isinstance(primary_attached.get("content"), str):
+            direct_file_edit = try_edit_file_content(
+                message=message,
+                file_name=str(primary_attached.get("fileName") or "file"),
+                file_path=str(primary_attached.get("filePath") or ""),
+                content=primary_attached["content"],
+                language_id=str(primary_attached.get("languageId") or ""),
+            )
+            if direct_file_edit is not None:
+                fe_lang = direct_file_edit["language"]
+                fe_check = code_verifier.verify(direct_file_edit["code"], fe_lang)
+                return _finalize_and_record(
+                    {
+                        "status": "ok",
+                        "needs_clarification": False,
+                        "abstained": False,
+                        "can_learn": False,
+                        "verified_status": "unverified" if fe_check.status == "failed" else "verified",
+                        "confidence": round(min(1.0, float(direct_file_edit["similarity"]) / 100.0), 4),
+                        "answer": direct_file_edit["answer"],
+                        "code": direct_file_edit["code"],
+                        "code_language": fe_lang,
+                        "verification": {"code": fe_check.to_dict()},
+                        "proposed_change": {
+                            "suggested_file_name": direct_file_edit["file_name"],
+                            "explicit_target_file": direct_file_edit["file_path"] or None,
+                            "action_hint": "modify",
+                            "replace_full": True,
+                            "language": fe_lang,
+                            "active_file_path": direct_file_edit["file_path"] or None,
+                        },
+                        "sources": [
+                            {
+                                "type": "snippet_editor",
+                                "label": f"Sumber: Local Direct File Editor ({direct_file_edit['file_name']}, match={direct_file_edit['match_mode']})",
+                                "sdk_version": None,
+                                "score": 1.0,
+                            }
+                        ],
+                        "deprecated_warnings": [],
+                        "version_info": {"installed_sdk_version": None, "compatible": True},
+                        "analysis": {
+                            "language": fe_lang,
+                            "language_confidence": 0.99,
+                            "language_source": "attached_file",
+                            "intent": "edit_selection",
+                            "intent_confidence": 0.99,
+                            "topic": "code_edit",
                             "extracted_vars": analysis.extracted_vars,
                             "best_score": 1.0,
                         },
@@ -1860,18 +2026,28 @@ def create_app(
                 }
             )
 
-        # Jalur Utama Accuracy Engine (Bagian 1, 2, 5): Hybrid Retrieval -> Grounding/Abstain -> Verification
+        # Jalur Utama Accuracy Engine (Bagian 1, 2, 5): Multi-Turn Context -> Hybrid Retrieval -> Grounding/Abstain -> Verification
         stored_versions_all = version_tracker.get_stored_versions()
         active_sdk_map = {
             lang_k: str(v.get("version") or "")
             for lang_k, v in stored_versions_all.items()
             if v.get("version")
         }
-        detected_sdk_version = active_sdk_map.get(analysis.language)
+        turn_ctx = context_resolver.resolve(
+            message=effective_query or message,
+            session_mem=session_mem,
+            detected_language=analysis.language,
+        )
+        effective_lang_for_retrieval = turn_ctx.inherited_language or analysis.language
+        if turn_ctx.inherited_language and analysis.language in ("unknown", "general"):
+            analysis.language = turn_ctx.inherited_language
+            analysis.language_source = "followup_context"
+            analysis.language_confidence = max(analysis.language_confidence, 0.85)
+        detected_sdk_version = active_sdk_map.get(effective_lang_for_retrieval)
 
         evidence_list = hybrid_retriever.retrieve(
-            query=effective_query or message,
-            language=analysis.language,
+            query=turn_ctx.retrieval_query or effective_query or message,
+            language=effective_lang_for_retrieval,
             intent=analysis.intent,
             active_sdk_versions=active_sdk_map,
             top_k=5,
@@ -1885,11 +2061,12 @@ def create_app(
         brain_ans = provider.answer(
             query=effective_query or message,
             context={
-                "language": analysis.language,
+                "language": effective_lang_for_retrieval,
                 "intent": analysis.intent,
                 "extracted_vars": merged_vars,
                 "active_sdk_version": detected_sdk_version or "",
                 "history": session_mem.get("recent_messages", []),
+                "extra_rag": turn_ctx.context_summary,
                 "num_ctx": int(hw_inference_profile.get("num_ctx", 2048)),
                 "num_predict": int(hw_inference_profile.get("num_predict", 512)),
                 "images_base64": raw_images_b64,
@@ -1990,6 +2167,7 @@ def create_app(
                     "intent_confidence": analysis.intent_confidence,
                     "topic": analysis.topic,
                     "extracted_vars": analysis.extracted_vars,
+                    "followup_context_used": turn_ctx.is_followup,
                     "best_score": round(brain_ans.raw_score, 4),
                 },
             }
@@ -2554,6 +2732,39 @@ def create_app(
             )
         return jsonify(report)
 
+    @app.post("/sync/pull-remote")
+    def sync_pull_remote() -> Any:
+        """Menarik pengetahuan terverifikasi terbaru dari GitHub Actions & merge non-destruktif."""
+        payload = request.get_json(silent=True) or {}
+        remote = str(payload.get("remote") or "origin").strip()
+        branch = str(payload.get("branch") or "main").strip()
+        res = remote_syncer.pull_from_github(remote=remote, branch=branch)
+        if not res.get("ok"):
+            return jsonify({"status": "error", **res}), 502
+
+        reindexed_docs = 0
+        retrain_info = None
+        if res.get("added_count", 0) > 0 or res.get("updated_count", 0) > 0 or res.get("added_languages"):
+            reindexed_docs = hybrid_retriever.rebuild()
+            retrain_info = nlp.train()
+            learning_db.log_event(
+                event_type="remote_knowledge_pulled",
+                summary=(
+                    f"Sinkronisasi GitHub ({res.get('remote')}): "
+                    f"+{res.get('added_count', 0)} entri baru, {res.get('updated_count', 0)} diperbarui."
+                ),
+                details={"added_ids": res.get("added_ids", [])[:20], "updated_ids": res.get("updated_ids", [])[:20]},
+            )
+
+        return jsonify(
+            {
+                "status": "ok",
+                "reindexed_docs": reindexed_docs,
+                "retrain": retrain_info,
+                **res,
+            }
+        )
+
     # ------------------------------------------------------------------
     # Endpoints Accuracy Engine + True Self-Learning Loop (Bagian 6)
     # ------------------------------------------------------------------
@@ -2771,6 +2982,7 @@ def create_app(
                         "GET /templates",
                         "POST /generate",
                         "POST /sync",
+                        "POST /sync/pull-remote",
                         "GET /versions",
                         "GET /whatsnew",
                         "POST /feedback",

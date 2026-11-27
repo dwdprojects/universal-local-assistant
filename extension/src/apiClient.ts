@@ -1051,5 +1051,28 @@ export class ApiClient {
       this.wrapError(err);
     }
   }
+
+  public async pullRemoteKnowledge(
+    remote = 'origin',
+    branch = 'main'
+  ): Promise<{
+    status: string;
+    ok: boolean;
+    remote?: string;
+    added_count: number;
+    updated_count: number;
+    added_ids: string[];
+    updated_ids: string[];
+    total_entries: number;
+    latest_ci_run?: { run_at?: string; promoted_count?: number } | null;
+    error?: string;
+  }> {
+    try {
+      const res = await this.getClient(45000).post('/sync/pull-remote', { remote, branch });
+      return res.data;
+    } catch (err) {
+      this.wrapError(err);
+    }
+  }
 }
 
