@@ -183,5 +183,79 @@
       "swift": 1,
       "typescript": 2
     }
+  },
+  {
+    "run_at": "2026-11-28T14:54:49.814077+00:00",
+    "promoted_count": 14,
+    "promoted_ids": [
+      "oss_gh_typescript_nestjs_nest",
+      "official_rel_rust_rust_1_100_1",
+      "official_npm_zod_4_6_7",
+      "official_npm_vite_8_4_0",
+      "official_npm_next_16_4_6",
+      "official_npm_tailwindcss_4_3_5",
+      "official_npm_prisma_8_0_0_rc_36",
+      "official_crates_tokio_1_54_1",
+      "official_crates_serde_1_0_229",
+      "official_crates_axum_0_8_9",
+      "official_crates_clap_4_6_10",
+      "official_crates_reqwest_0_13_5",
+      "official_packagist_laravel_framework_v13_44_1",
+      "official_packagist_guzzlehttp_guzzle_8_6_0"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "javascript",
+      "php",
+      "rust",
+      "typescript"
+    ],
+    "sources": [
+      "GitHub OSS: nestjs/nest (MIT) - https://github.com/nestjs/nest",
+      "Official Release: Rust Official 1.100.1 (https://github.com/rust-lang/rust/releases/tag/1.100.1)",
+      "Official npm: zod 4.6.7 (https://www.npmjs.com/package/zod)",
+      "Official npm: vite 8.4.0 (https://www.npmjs.com/package/vite)",
+      "Official npm: next 16.4.6 (https://www.npmjs.com/package/next)",
+      "Official npm: tailwindcss 4.3.5 (https://www.npmjs.com/package/tailwindcss)",
+      "Official npm: prisma 8.0.0-rc.36 (https://www.npmjs.com/package/prisma)",
+      "Official crates.io: tokio 1.54.1 (https://crates.io/crates/tokio)",
+      "Official crates.io: serde 1.0.229 (https://crates.io/crates/serde)",
+      "Official crates.io: axum 0.8.9 (https://crates.io/crates/axum)",
+      "Official crates.io: clap 4.6.10 (https://crates.io/crates/clap)",
+      "Official crates.io: reqwest 0.13.5 (https://crates.io/crates/reqwest)",
+      "Official Packagist: laravel/framework v13.44.1 (https://packagist.org/packages/laravel/framework)",
+      "Official Packagist: guzzlehttp/guzzle 8.6.0 (https://packagist.org/packages/guzzlehttp/guzzle)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0604,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 90,
+    "total_languages": 16,
+    "shards_by_language": {
+      "c": 1,
+      "csharp": 2,
+      "css": 1,
+      "dart": 9,
+      "go": 3,
+      "java": 1,
+      "javascript": 7,
+      "kotlin": 4,
+      "php": 2,
+      "python": 10,
+      "ruby": 1,
+      "rust": 8,
+      "swift": 1,
+      "typescript": 3
+    }
   }
 ]
