@@ -488,6 +488,48 @@
       "run_cmd": "",
       "project_cmd": "",
       "comment_prefix": "/*"
+    },
+    "csharp": {
+      "display_name": "C# (.NET)",
+      "file_ext": ".cs",
+      "run_cmd": "dotnet run",
+      "project_cmd": "dotnet new console -n {name}",
+      "keywords": [
+        "csharp",
+        "c#",
+        "dotnet",
+        "aspnet",
+        "linq"
+      ],
+      "comment_prefix": "//"
+    },
+    "c": {
+      "display_name": "C",
+      "file_ext": ".c",
+      "run_cmd": "gcc {file} -o app && ./app",
+      "project_cmd": "make",
+      "keywords": [
+        "clang",
+        "gcc",
+        "malloc",
+        "struct",
+        "pointer"
+      ],
+      "comment_prefix": "//"
+    },
+    "ruby": {
+      "display_name": "Ruby",
+      "file_ext": ".rb",
+      "run_cmd": "ruby {file}",
+      "project_cmd": "rails new {name}",
+      "keywords": [
+        "ruby",
+        "rails",
+        "gem",
+        "bundler",
+        "sinatra"
+      ],
+      "comment_prefix": "#"
     }
   },
   "topics": {
@@ -1751,6 +1793,81 @@
       ],
       "min_sdk_version": "",
       "source": "Knowledge Base Lokal"
+    },
+    {
+      "id": "kotlin_kmp_overview_and_wizard",
+      "language": "kotlin",
+      "intent": "general_qa",
+      "keywords": [
+        "kmp",
+        "kmm",
+        "kotlin multiplatform",
+        "compose multiplatform",
+        "jetbrains",
+        "android",
+        "ios",
+        "commonmain",
+        "androidmain",
+        "iosmain",
+        "expect",
+        "actual",
+        "wizard"
+      ],
+      "question_examples": [
+        "apakah tau tentang KMP di kotlin ?",
+        "apa itu KMP Kotlin Multiplatform",
+        "jelaskan arsitektur Kotlin Multiplatform Android iOS",
+        "cara buat proyek KMP dengan Compose Multiplatform wizard",
+        "perbedaan commonMain androidMain iosMain dan expect actual di KMP"
+      ],
+      "answer": "**KMP (Kotlin Multiplatform)** adalah teknologi resmi dari **JetBrains** untuk berbagi kode Kotlin lintas platform (**Android, iOS, Desktop JVM, Web/Wasm, dan Server**) sambil tetap mempertahankan performa native.\n\n**Struktur Source Set Standar KMP:**\n```\ncomposeApp/ (atau shared/)\n├── src/commonMain/kotlin/   # Logika bisnis, domain, data, & UI Compose bersama\n├── src/androidMain/kotlin/  # Implementasi spesifik Android (`actual`)\n├── src/iosMain/kotlin/      # Implementasi spesifik iOS (`actual`)\n└── src/commonTest/kotlin/   # Unit test lintas platform\n```\n\n**Dua Mode Berbagi di KMP:**\n- **Share Logic Only**: berbagi ViewModel, Repository, Ktor networking, SQLDelight/Room di `commonMain`, sedangkan UI tetap Jetpack Compose (Android) & SwiftUI (iOS).\n- **Share UI + Logic (Compose Multiplatform)**: berbagi 1 UI deklaratif `@Composable fun App()` untuk Android & iOS sekaligus.\n\n**Cara Tercepat Membuat Proyek Resmi (KMP Wizard):**\nBuka **Kotlin Multiplatform Wizard** resmi JetBrains: [kmp.jetbrains.com (Android + iOS + Compose UI + Tests)](https://kmp.jetbrains.com/?android=true&ios=true&iosui=compose&includeTests=true), unduh arsip proyek, lalu buka di Android Studio / IntelliJ IDEA.\n\nUntuk memanggil API spesifik platform dari `commonMain`, gunakan deklarasi `expect` di `commonMain` dan implementasi `actual` di `androidMain` & `iosMain`.",
+      "code_snippet": "// commonMain/kotlin/Platform.kt\ninterface Platform {\n    val name: String\n}\n\nexpect fun getPlatform(): Platform\n\n// androidMain/kotlin/Platform.android.kt\nclass AndroidPlatform : Platform {\n    override val name: String = \"Android ${android.os.Build.VERSION.SDK_INT}\"\n}\n\nactual fun getPlatform(): Platform = AndroidPlatform()\n\n// iosMain/kotlin/Platform.ios.kt\nclass IOSPlatform : Platform {\n    override val name: String = \"iOS\"\n}\n\nactual fun getPlatform(): Platform = IOSPlatform()",
+      "code_template": "",
+      "tags": [
+        "verified",
+        "kotlin_multiplatform",
+        "compose_multiplatform",
+        "jetbrains"
+      ],
+      "min_sdk_version": "",
+      "max_sdk_version": "",
+      "verified": true,
+      "source": "Official Kotlin Multiplatform Docs & JetBrains KMP Wizard (https://kmp.jetbrains.com/)"
+    },
+    {
+      "id": "kotlin_kmp_compose_ui_shared",
+      "language": "kotlin",
+      "intent": "create_ui",
+      "keywords": [
+        "compose multiplatform",
+        "kmp",
+        "cmp",
+        "iosui",
+        "composeuiviewcontroller",
+        "commonmain",
+        "shared ui",
+        "kotlin",
+        "android",
+        "ios"
+      ],
+      "question_examples": [
+        "cara berbagi UI Android dan iOS di Kotlin Multiplatform Compose",
+        "contoh App Composable di commonMain KMP",
+        "cara menghubungkan Compose Multiplatform ke iOS MainViewController"
+      ],
+      "answer": "Dengan **Compose Multiplatform** (opsi `iosui=compose` di **KMP Wizard** `https://kmp.jetbrains.com/`), Anda cukup menulis satu `@Composable fun App()` di `commonMain`. Android merendernya lewat `setContent { App() }` pada `MainActivity`, sedangkan iOS membungkusnya dengan `ComposeUIViewController { App() }` di `iosMain` lalu menampilkannya dari SwiftUI.",
+      "code_snippet": "// commonMain/kotlin/App.kt\nimport androidx.compose.foundation.layout.*\nimport androidx.compose.material3.*\nimport androidx.compose.runtime.*\nimport androidx.compose.ui.Alignment\nimport androidx.compose.ui.Modifier\n\n@Composable\nfun App() {\n    MaterialTheme {\n        var count by remember { mutableStateOf(0) }\n        Column(\n            modifier = Modifier.fillMaxSize(),\n            horizontalAlignment = Alignment.CenterHorizontally,\n            verticalArrangement = Arrangement.Center,\n        ) {\n            Text(\"Halo dari KMP (${getPlatform().name}): $count\")\n            Button(onClick = { count++ }) {\n                Text(\"Tambah\")\n            }\n        }\n    }\n}",
+      "code_template": "",
+      "tags": [
+        "verified",
+        "kotlin_multiplatform",
+        "compose_multiplatform",
+        "ui"
+      ],
+      "min_sdk_version": "",
+      "max_sdk_version": "",
+      "verified": true,
+      "source": "Official Compose Multiplatform Docs (https://www.jetbrains.com/help/kotlin-multiplatform-dev/compose-multiplatform-create-first-app.html)"
     }
   ],
   "storage_format": "manifest_plus_jsonl_shards_v1",

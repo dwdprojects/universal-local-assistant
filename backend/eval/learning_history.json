@@ -100,5 +100,88 @@
     },
     "total_kb_entries": 59,
     "total_languages": 13
+  },
+  {
+    "run_at": "2026-11-28T00:58:23.918448+00:00",
+    "promoted_count": 15,
+    "promoted_ids": [
+      "oss_gh_kotlin_mikepenz_aboutlibraries",
+      "oss_gh_go_danielgtaylor_huma",
+      "oss_gh_csharp_revoframework_revo",
+      "oss_gh_c_lvgl_lvgl",
+      "official_rel_kotlin_kotlin_v2_4_21",
+      "official_rel_kotlin_compose_multiplatform_v1_12_2",
+      "official_rel_csharp_aspnetcore_v10_0_15",
+      "official_rel_ruby_rails_v8_1_4_1",
+      "official_rel_css_tailwindcss_v4_3_5",
+      "official_pypi_pydantic_2_14_4",
+      "official_pypi_pytest_9_2_0",
+      "official_pypi_httpx_0_29_0",
+      "official_pypi_django_6_1_3",
+      "official_pypi_sqlalchemy_2_1_9",
+      "official_npm_express_5_3_0"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [
+      "csharp",
+      "c",
+      "ruby"
+    ],
+    "languages_covered": [
+      "c",
+      "csharp",
+      "css",
+      "go",
+      "javascript",
+      "kotlin",
+      "python",
+      "ruby"
+    ],
+    "sources": [
+      "GitHub OSS: mikepenz/AboutLibraries (Apache-2.0) - https://github.com/mikepenz/AboutLibraries",
+      "GitHub OSS: danielgtaylor/huma (MIT) - https://github.com/danielgtaylor/huma",
+      "GitHub OSS: revoframework/Revo (MIT) - https://github.com/revoframework/Revo",
+      "GitHub OSS: lvgl/lvgl (MIT) - https://github.com/lvgl/lvgl",
+      "Official Release: Kotlin Official v2.4.21 (https://github.com/JetBrains/kotlin/releases/tag/v2.4.21)",
+      "Official Release: Compose Multiplatform Official v1.12.2 (https://github.com/JetBrains/compose-multiplatform/releases/tag/v1.12.2)",
+      "Official Release: ASP.NET Core Official v10.0.15 (https://github.com/dotnet/aspnetcore/releases/tag/v10.0.15)",
+      "Official Release: Ruby on Rails Official v8.1.4.1 (https://github.com/rails/rails/releases/tag/v8.1.4.1)",
+      "Official Release: Tailwind CSS Official v4.3.5 (https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.5)",
+      "Official PyPI: pydantic 2.14.4 (https://pypi.org/project/pydantic/)",
+      "Official PyPI: pytest 9.2.0 (https://pypi.org/project/pytest/)",
+      "Official PyPI: httpx 0.29.0 (https://pypi.org/project/httpx/)",
+      "Official PyPI: django 6.1.3 (https://pypi.org/project/django/)",
+      "Official PyPI: sqlalchemy 2.1.9 (https://pypi.org/project/sqlalchemy/)",
+      "Official npm: express 5.3.0 (https://www.npmjs.com/package/express)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0604,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 76,
+    "total_languages": 16,
+    "shards_by_language": {
+      "c": 1,
+      "csharp": 2,
+      "css": 1,
+      "dart": 9,
+      "go": 3,
+      "java": 1,
+      "javascript": 2,
+      "kotlin": 4,
+      "python": 10,
+      "ruby": 1,
+      "rust": 2,
+      "swift": 1,
+      "typescript": 2
+    }
   }
 ]
