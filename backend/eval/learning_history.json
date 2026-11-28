@@ -257,5 +257,64 @@
       "swift": 1,
       "typescript": 3
     }
+  },
+  {
+    "run_at": "2026-11-28T23:14:27.727147+00:00",
+    "promoted_count": 6,
+    "promoted_ids": [
+      "oss_gh_javascript_stdlib_js_stdlib",
+      "oss_gh_cpp_mpusz_mp_units",
+      "official_packagist_symfony_console_v8_2_0",
+      "official_rubygems_rails_8_1_4_1",
+      "official_rubygems_sinatra_4_2_2",
+      "official_rubygems_rspec_3_13_2"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "cpp",
+      "javascript",
+      "php",
+      "ruby"
+    ],
+    "sources": [
+      "GitHub OSS: stdlib-js/stdlib (Apache-2.0) - https://github.com/stdlib-js/stdlib",
+      "GitHub OSS: mpusz/mp-units (MIT) - https://github.com/mpusz/mp-units",
+      "Official Packagist: symfony/console v8.2.0 (https://packagist.org/packages/symfony/console)",
+      "Official RubyGems: rails 8.1.4.1 (https://rubygems.org/gems/rails)",
+      "Official RubyGems: sinatra 4.2.2 (https://rubygems.org/gems/sinatra)",
+      "Official RubyGems: rspec 3.13.2 (https://rubygems.org/gems/rspec)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0604,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 96,
+    "total_languages": 16,
+    "shards_by_language": {
+      "c": 1,
+      "cpp": 1,
+      "csharp": 2,
+      "css": 1,
+      "dart": 9,
+      "go": 3,
+      "java": 1,
+      "javascript": 8,
+      "kotlin": 4,
+      "php": 3,
+      "python": 10,
+      "ruby": 4,
+      "rust": 8,
+      "swift": 1,
+      "typescript": 3
+    }
   }
 ]
