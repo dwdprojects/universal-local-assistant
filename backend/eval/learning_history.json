@@ -378,5 +378,61 @@
       "swift": 1,
       "typescript": 3
     }
+  },
+  {
+    "run_at": "2026-11-29T14:53:09.683811+00:00",
+    "promoted_count": 4,
+    "promoted_ids": [
+      "oss_gh_php_spatie_laravel_permission",
+      "oss_gh_php_seldaek_monolog",
+      "oss_gh_kotlin_rsocket_rsocket_kotlin",
+      "oss_gh_javascript_porsager_postgres"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "javascript",
+      "kotlin",
+      "php"
+    ],
+    "sources": [
+      "GitHub OSS: spatie/laravel-permission (MIT) - https://github.com/spatie/laravel-permission",
+      "GitHub OSS: Seldaek/monolog (MIT) - https://github.com/Seldaek/monolog",
+      "GitHub OSS: rsocket/rsocket-kotlin (Apache-2.0) - https://github.com/rsocket/rsocket-kotlin",
+      "GitHub OSS: porsager/postgres (Unlicense) - https://github.com/porsager/postgres"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0606,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 105,
+    "total_languages": 18,
+    "shards_by_language": {
+      "bash": 1,
+      "c": 1,
+      "cpp": 1,
+      "csharp": 2,
+      "css": 1,
+      "dart": 9,
+      "elixir": 2,
+      "go": 3,
+      "java": 1,
+      "javascript": 9,
+      "kotlin": 5,
+      "php": 5,
+      "python": 11,
+      "ruby": 5,
+      "rust": 8,
+      "swift": 1,
+      "typescript": 3
+    }
   }
 ]
