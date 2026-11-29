@@ -316,5 +316,67 @@
       "swift": 1,
       "typescript": 3
     }
+  },
+  {
+    "run_at": "2026-11-29T05:00:14.060893+00:00",
+    "promoted_count": 5,
+    "promoted_ids": [
+      "oss_gh_ruby_kaminari_kaminari",
+      "oss_gh_bash_oldratlee_useful_scripts",
+      "oss_gh_elixir_phoenixframework_phoenix_live_dashboard",
+      "oss_gh_elixir_elixir_wallaby_wallaby",
+      "official_rel_python_fastapi_0_165_0"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [
+      "bash",
+      "elixir"
+    ],
+    "languages_covered": [
+      "bash",
+      "elixir",
+      "python",
+      "ruby"
+    ],
+    "sources": [
+      "GitHub OSS: kaminari/kaminari (MIT) - https://github.com/kaminari/kaminari",
+      "GitHub OSS: oldratlee/useful-scripts (Apache-2.0) - https://github.com/oldratlee/useful-scripts",
+      "GitHub OSS: phoenixframework/phoenix_live_dashboard (MIT) - https://github.com/phoenixframework/phoenix_live_dashboard",
+      "GitHub OSS: elixir-wallaby/wallaby (MIT) - https://github.com/elixir-wallaby/wallaby",
+      "Official Release: FastAPI Official 0.165.0 (https://github.com/fastapi/fastapi/releases/tag/0.165.0)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0603,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 101,
+    "total_languages": 18,
+    "shards_by_language": {
+      "bash": 1,
+      "c": 1,
+      "cpp": 1,
+      "csharp": 2,
+      "css": 1,
+      "dart": 9,
+      "elixir": 2,
+      "go": 3,
+      "java": 1,
+      "javascript": 8,
+      "kotlin": 4,
+      "php": 3,
+      "python": 11,
+      "ruby": 5,
+      "rust": 8,
+      "swift": 1,
+      "typescript": 3
+    }
   }
 ]

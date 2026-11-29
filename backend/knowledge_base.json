@@ -530,6 +530,35 @@
         "sinatra"
       ],
       "comment_prefix": "#"
+    },
+    "bash": {
+      "display_name": "Bash / Shell",
+      "file_ext": ".sh",
+      "run_cmd": "bash {file}",
+      "project_cmd": "",
+      "keywords": [
+        "bash",
+        "shell",
+        "linux",
+        "sh",
+        "grep",
+        "awk"
+      ],
+      "comment_prefix": "#"
+    },
+    "elixir": {
+      "display_name": "Elixir",
+      "file_ext": ".ex",
+      "run_cmd": "elixir {file}",
+      "project_cmd": "mix new {name}",
+      "keywords": [
+        "elixir",
+        "phoenix",
+        "genserver",
+        "otp",
+        "mix"
+      ],
+      "comment_prefix": "#"
     }
   },
   "topics": {
