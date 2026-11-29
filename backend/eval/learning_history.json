@@ -434,5 +434,53 @@
       "swift": 1,
       "typescript": 3
     }
+  },
+  {
+    "run_at": "2026-11-29T23:37:27.515889+00:00",
+    "promoted_count": 1,
+    "promoted_ids": [
+      "oss_gh_python_openai_openai_agents_python"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "python"
+    ],
+    "sources": [
+      "GitHub OSS: openai/openai-agents-python (MIT) - https://github.com/openai/openai-agents-python"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0606,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 106,
+    "total_languages": 18,
+    "shards_by_language": {
+      "bash": 1,
+      "c": 1,
+      "cpp": 1,
+      "csharp": 2,
+      "css": 1,
+      "dart": 9,
+      "elixir": 2,
+      "go": 3,
+      "java": 1,
+      "javascript": 9,
+      "kotlin": 5,
+      "php": 5,
+      "python": 12,
+      "ruby": 5,
+      "rust": 8,
+      "swift": 1,
+      "typescript": 3
+    }
   }
 ]
