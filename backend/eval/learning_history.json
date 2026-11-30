@@ -482,5 +482,89 @@
       "swift": 1,
       "typescript": 3
     }
+  },
+  {
+    "run_at": "2026-11-30T05:40:26.174512+00:00",
+    "promoted_count": 12,
+    "promoted_ids": [
+      "mdn_javascript_fetch_api",
+      "mdn_javascript_javascript",
+      "tldr_bash_nginx",
+      "owasp_docker_docker_security_cheat_sheet",
+      "wiki_general_dependency_injection",
+      "wiki_general_big_o_notation",
+      "llms_doc_typescript_next_js_official",
+      "oss_gh_bash_rbenv_rbenv",
+      "oss_gh_bash_bash_it_bash_it",
+      "oss_gh_elixir_ueberauth_guardian",
+      "oss_gh_dart_simpleboilerplates_flutter",
+      "oss_gh_python_farama_foundation_pettingzoo"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [
+      "docker"
+    ],
+    "languages_covered": [
+      "bash",
+      "dart",
+      "docker",
+      "elixir",
+      "general",
+      "javascript",
+      "python",
+      "typescript"
+    ],
+    "sources": [
+      "MDN Web Docs: Fetch API (https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API)",
+      "MDN Web Docs: JavaScript (https://developer.mozilla.org/en-US/docs/Web/JavaScript)",
+      "tldr-pages (MIT): nginx (https://github.com/tldr-pages/tldr/blob/main/pages/common/nginx.md)",
+      "OWASP Cheat Sheet Series (CC-BY-SA 4.0): Docker Container Security (https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html)",
+      "Wikipedia EN (CC-BY-SA 4.0): Dependency Injection (https://en.wikipedia.org/wiki/Dependency_injection)",
+      "Wikipedia EN (CC-BY-SA 4.0): Big O Notation (https://en.wikipedia.org/wiki/Big_O_notation)",
+      "Official Docs (llms.txt): Next.js Official (https://nextjs.org/docs/llms.txt)",
+      "GitHub OSS: rbenv/rbenv (MIT) - https://github.com/rbenv/rbenv",
+      "GitHub OSS: Bash-it/bash-it (MIT) - https://github.com/Bash-it/bash-it",
+      "GitHub OSS: ueberauth/guardian (MIT) - https://github.com/ueberauth/guardian",
+      "GitHub OSS: SimpleBoilerplates/Flutter (MIT) - https://github.com/SimpleBoilerplates/Flutter",
+      "GitHub OSS: Farama-Foundation/PettingZoo (MIT) - https://github.com/Farama-Foundation/PettingZoo"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0608,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 118,
+    "total_languages": 19,
+    "shards_by_language": {
+      "bash": 4,
+      "c": 1,
+      "cpp": 1,
+      "csharp": 2,
+      "css": 1,
+      "dart": 10,
+      "docker": 1,
+      "elixir": 3,
+      "general": 2,
+      "go": 3,
+      "java": 1,
+      "javascript": 11,
+      "kotlin": 5,
+      "php": 5,
+      "python": 13,
+      "ruby": 5,
+      "rust": 8,
+      "swift": 1,
+      "typescript": 4
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]

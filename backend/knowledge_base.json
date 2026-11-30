@@ -559,6 +559,19 @@
         "mix"
       ],
       "comment_prefix": "#"
+    },
+    "docker": {
+      "display_name": "Docker",
+      "file_ext": ".dockerfile",
+      "run_cmd": "docker build .",
+      "project_cmd": "",
+      "keywords": [
+        "docker",
+        "dockerfile",
+        "compose",
+        "container"
+      ],
+      "comment_prefix": "#"
     }
   },
   "topics": {
