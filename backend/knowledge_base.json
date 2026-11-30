@@ -572,6 +572,21 @@
         "container"
       ],
       "comment_prefix": "#"
+    },
+    "sql": {
+      "display_name": "SQL",
+      "file_ext": ".sql",
+      "run_cmd": "",
+      "project_cmd": "",
+      "keywords": [
+        "sql",
+        "postgresql",
+        "mysql",
+        "sqlite",
+        "select",
+        "join"
+      ],
+      "comment_prefix": "--"
     }
   },
   "topics": {

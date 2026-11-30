@@ -566,5 +566,96 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-11-30T18:01:22.112684+00:00",
+    "promoted_count": 14,
+    "promoted_ids": [
+      "so_dart_49353199_how_can_i_change_the_app_display",
+      "so_kotlin_68191209_file_io_with_kotlin_multiplatfor",
+      "so_kotlin_64376333_background_color_on_button_in_je",
+      "so_kotlin_65918835_when_should_i_use_android_jetpac",
+      "mdn_javascript_client_side_storage",
+      "mdn_html_html_elements_reference",
+      "mdn_html_wai_aria_roles",
+      "owasp_general_authentication_cheat_sheet",
+      "owasp_general_rest_security_cheat_sheet",
+      "wiki_sql_database_index",
+      "wiki_javascript_event_loop",
+      "oss_gh_cpp_brainboxdotcc_dpp",
+      "oss_gh_javascript_parse_community_parse_server",
+      "official_pubdev_go_router_18_1_5"
+    ],
+    "replaced_ids": [
+      "official_pubdev_go_router_18_1_5"
+    ],
+    "newly_registered_languages": [
+      "sql"
+    ],
+    "languages_covered": [
+      "cpp",
+      "dart",
+      "general",
+      "html",
+      "javascript",
+      "kotlin",
+      "sql"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (465 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/49353199/how-can-i-change-the-app-display-name-build-with-flutter",
+      "StackOverflow Accepted Answer (17 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/68191209/file-io-with-kotlin-multiplatform",
+      "StackOverflow Accepted Answer (113 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/64376333/background-color-on-button-in-jetpack-compose",
+      "StackOverflow Accepted Answer (112 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/65918835/when-should-i-use-android-jetpack-composes-surface-composable",
+      "MDN Web Docs: Client-side storage (https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Client-side_APIs/Client-side_storage)",
+      "MDN Web Docs: HTML elements reference (https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements)",
+      "MDN Web Docs: WAI-ARIA Roles (https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles)",
+      "OWASP Cheat Sheet Series (CC-BY-SA 4.0): Authentication Security (https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)",
+      "OWASP Cheat Sheet Series (CC-BY-SA 4.0): REST API Security (https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html)",
+      "Wikipedia EN (CC-BY-SA 4.0): Database Index (https://en.wikipedia.org/wiki/Database_index)",
+      "Wikipedia EN (CC-BY-SA 4.0): Event Loop (https://en.wikipedia.org/wiki/Event_loop)",
+      "GitHub OSS: brainboxdotcc/DPP (Apache-2.0) - https://github.com/brainboxdotcc/DPP",
+      "GitHub OSS: parse-community/parse-server (Apache-2.0) - https://github.com/parse-community/parse-server",
+      "Official pub.dev: go_router 18.1.5 (https://pub.dev/packages/go_router)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0611,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 131,
+    "total_languages": 20,
+    "shards_by_language": {
+      "bash": 4,
+      "c": 1,
+      "cpp": 2,
+      "csharp": 2,
+      "css": 1,
+      "dart": 11,
+      "docker": 1,
+      "elixir": 3,
+      "general": 4,
+      "go": 3,
+      "html": 2,
+      "java": 1,
+      "javascript": 14,
+      "kotlin": 8,
+      "php": 5,
+      "python": 13,
+      "ruby": 5,
+      "rust": 8,
+      "sql": 1,
+      "swift": 1,
+      "typescript": 4
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
