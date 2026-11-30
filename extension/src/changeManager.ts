@@ -330,6 +330,17 @@ export class ChangeManager implements vscode.TextDocumentContentProvider {
     } else {
       const rootDir = baseDir || process.cwd();
       targetPath = path.resolve(rootDir, fallbackName);
+      // Jika intent eksplisit membuat file baru tanpa nama target tertentu, jangan menimpa/menyisipkan ke file lama!
+      if ((params.actionHint === 'create' || params.forceMode === 'create') && fs.existsSync(targetPath)) {
+        const parsedPath = path.parse(targetPath);
+        for (let idx = 2; idx < 100; idx++) {
+          const cand = path.join(parsedPath.dir, `${parsedPath.name}_${idx}${parsedPath.ext}`);
+          if (!fs.existsSync(cand)) {
+            targetPath = cand;
+            break;
+          }
+        }
+      }
       if (fs.existsSync(targetPath)) {
         originalContent = this.getTrueOriginalContent(targetPath);
         mode = 'modify';

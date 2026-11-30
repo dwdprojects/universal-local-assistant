@@ -22,8 +22,51 @@ from typing import Any
 
 
 _CREATE_FILE_INTENT_RE = re.compile(
-    r"\b(?:buat(?:kan)?|bikin(?:kan)?|create|tambah(?:kan)?|generate|tulis(?:kan)?|siapkan)\s+"
-    r"(?:(?:sebuah|beberapa|\d+)\s+)?file(?:\s+baru)?\b",
+    r"\b(?:buat(?:kan|in)?|bikin(?:kan|in)?|create|tambah(?:kan)?|generate|tulis(?:kan)?|siapkan)\s+"
+    r"(?:(?:sebuah|satu|beberapa|\d+|a|an|new)\s+)?file(?:\s+baru)?\b",
+    re.IGNORECASE,
+)
+
+# Pemetaan bahasa/tipe file ketika user menulis "buatkan file dart" / "bikin file python baru" tanpa ekstensi .ext
+_LANG_DEFAULT_FILE_MAP: dict[str, tuple[str, str]] = {
+    "dart": ("main", ".dart"),
+    "flutter": ("app_screen", ".dart"),
+    "python": ("main", ".py"),
+    "py": ("main", ".py"),
+    "javascript": ("app", ".js"),
+    "js": ("app", ".js"),
+    "typescript": ("app", ".ts"),
+    "ts": ("app", ".ts"),
+    "html": ("index", ".html"),
+    "html5": ("index", ".html"),
+    "css": ("style", ".css"),
+    "scss": ("style", ".scss"),
+    "json": ("data", ".json"),
+    "go": ("main", ".go"),
+    "golang": ("main", ".go"),
+    "rust": ("main", ".rs"),
+    "rs": ("main", ".rs"),
+    "kotlin": ("Main", ".kt"),
+    "kt": ("Main", ".kt"),
+    "java": ("Main", ".java"),
+    "php": ("index", ".php"),
+    "swift": ("main", ".swift"),
+    "ruby": ("main", ".rb"),
+    "sql": ("schema", ".sql"),
+    "bash": ("script", ".sh"),
+    "shell": ("script", ".sh"),
+    "sh": ("script", ".sh"),
+    "yaml": ("config", ".yaml"),
+    "yml": ("config", ".yaml"),
+    "markdown": ("README", ".md"),
+    "md": ("README", ".md"),
+    "txt": ("notes", ".txt"),
+}
+
+_COMPLEX_LOGIC_HINT_RE = re.compile(
+    r"\b(untuk\s+(?:baca|membaca|menghitung|hitung|kirim|fetch|login|crud|api|server|parse|scrape)|"
+    r"rest\s+api|crud|methodchannel|cubit|bloc|riverpod|fastapi|django|express|nestjs|laravel|"
+    r"one\s+piece|gambar|validasi|middleware|database|sqlite|postgres|coroutine|goroutine)\b",
     re.IGNORECASE,
 )
 
@@ -89,7 +132,35 @@ def _to_pascal(name: str) -> str:
     return "".join(p.capitalize() for p in parts) or "App"
 
 
-def _starter_content(file_name: str, sibling_files: list[str]) -> tuple[str, str]:
+def _is_flutter_workspace(target_dir: Path | None) -> bool:
+    if target_dir is None:
+        return False
+    pubspec = target_dir / "pubspec.yaml"
+    if not pubspec.is_file():
+        return False
+    try:
+        return "flutter:" in pubspec.read_text(encoding="utf-8", errors="ignore")[:2000]
+    except OSError:
+        return False
+
+
+def _pick_unique_filename(base_stem: str, ext: str, target_dir: Path | None) -> str:
+    """Memilih nama file baru yang belum ada di disk agar tidak menimpa atau menyisipkan ke file lama."""
+    candidate = f"{base_stem}{ext}"
+    if target_dir is None or not (target_dir / candidate).exists():
+        return candidate
+    for idx in range(2, 100):
+        numbered = f"{base_stem}_{idx}{ext}"
+        if not (target_dir / numbered).exists():
+            return numbered
+    return f"{base_stem}_new{ext}"
+
+
+def _starter_content(
+    file_name: str,
+    sibling_files: list[str],
+    prefer_flutter: bool = False,
+) -> tuple[str, str]:
     """Menghasilkan isi boilerplate bersih & valid sesuai ekstensi file."""
     ext = Path(file_name).suffix.lower()
     lang = _EXT_LANG_MAP.get(ext, "plaintext")
@@ -204,17 +275,27 @@ def _starter_content(file_name: str, sibling_files: list[str]) -> tuple[str, str
         return lang, f"// {file_name}\nexport function main(): void {{\n  console.log('{file_name} siap dijalankan.');\n}}\n\nmain();\n"
 
     if ext == ".dart":
+        is_ui_name = any(tok in stem.lower() for tok in ("page", "screen", "view", "widget"))
+        if prefer_flutter or is_ui_name:
+            code = (
+                "import 'package:flutter/material.dart';\n\n"
+                f"class {pascal} extends StatelessWidget {{\n"
+                f"  const {pascal}({{super.key}});\n\n"
+                "  @override\n"
+                "  Widget build(BuildContext context) {\n"
+                "    return Scaffold(\n"
+                f"      appBar: AppBar(title: const Text('{pascal}')),\n"
+                f"      body: const Center(child: Text('{pascal} siap digunakan')),\n"
+                "    );\n"
+                "  }\n"
+                "}\n"
+            )
+            return lang, code
         code = (
-            "import 'package:flutter/material.dart';\n\n"
-            f"class {pascal} extends StatelessWidget {{\n"
-            f"  const {pascal}({{super.key}});\n\n"
-            "  @override\n"
-            "  Widget build(BuildContext context) {\n"
-            "    return Scaffold(\n"
-            f"      appBar: AppBar(title: const Text('{pascal}')),\n"
-            f"      body: const Center(child: Text('{pascal} siap digunakan')),\n"
-            "    );\n"
-            "  }\n"
+            f"// {file_name}\n"
+            "void main() {\n"
+            f"  final message = '{file_name} siap dijalankan.';\n"
+            "  print(message);\n"
             "}\n"
         )
         return lang, code
@@ -308,6 +389,38 @@ def detect_create_files_request(
         if cand not in found_names:
             found_names.append(cand)
 
+    base_dir = Path(target_dir).expanduser().resolve() if target_dir else None
+
+    # Jika user menulis "buatkan file dart" / "bikin file baru python" / "buatkan file dart bernama profil"
+    # tanpa ekstensi .ext -> tentukan nama file baru yang bersih & tidak bentrok dengan file yang sudah ada!
+    prefer_flutter = bool(re.search(r"\bflutter\b", msg_clean, re.IGNORECASE)) or _is_flutter_workspace(base_dir)
+    if not found_names and has_explicit_file_intent and not _COMPLEX_LOGIC_HINT_RE.search(msg_clean):
+        lang_pat = "|".join(sorted(_LANG_DEFAULT_FILE_MAP.keys(), key=len, reverse=True))
+        m_lang_after = re.search(
+            rf"\bfile(?:\s+baru)?\s+(?:bahasa\s+)?({lang_pat})\b",
+            msg_clean,
+            re.IGNORECASE,
+        )
+        m_lang_before = re.search(
+            rf"\b({lang_pat})\s+file\b",
+            msg_clean,
+            re.IGNORECASE,
+        )
+        m_lang = m_lang_after or m_lang_before
+        if m_lang:
+            lang_tok = m_lang.group(1).lower()
+            default_stem, ext = _LANG_DEFAULT_FILE_MAP[lang_tok]
+            if lang_tok == "flutter":
+                prefer_flutter = True
+            # Cek apakah user menyebut nama custom tanpa ekstensi (mis. "buatkan file dart bernama profil")
+            m_named = re.search(
+                r"\b(?:bernama|namanya|nama|called|named)\s+([A-Za-z][A-Za-z0-9_-]{1,40})\b",
+                msg_clean,
+                re.IGNORECASE,
+            )
+            chosen_stem = m_named.group(1) if m_named else default_stem
+            found_names.append(_pick_unique_filename(chosen_stem, ext, base_dir))
+
     if not found_names:
         return None
 
@@ -321,14 +434,13 @@ def detect_create_files_request(
         ):
             return None
 
-    base_dir = Path(target_dir).expanduser().resolve() if target_dir else None
     proposals: list[dict[str, Any]] = []
     for rel_name in found_names[:8]:
         # Lindungi dari path traversal berbahaya
         safe_rel = rel_name.lstrip("/\\").replace("..", "")
         if not safe_rel:
             continue
-        lang, code = _starter_content(safe_rel, found_names)
+        lang, code = _starter_content(safe_rel, found_names, prefer_flutter=prefer_flutter)
         full_target = str((base_dir / safe_rel).resolve()) if base_dir else safe_rel
         proposals.append(
             {

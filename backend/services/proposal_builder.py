@@ -34,7 +34,11 @@ def build_proposed_change(
         explicit_target = str(primary_attached["filePath"]).strip()
 
     wants_create = bool(
-        re.search(r"\b(buat file|bikin file|file baru|create file|new file|simpan ke)\b", msg_lower)
+        re.search(
+            r"\b(?:buat(?:kan|in)?\s+(?:sebuah\s+)?file|bikin(?:kan|in)?\s+(?:sebuah\s+)?file|"
+            r"file\s+baru|create\s+(?:a\s+|new\s+)?(?:\w+\s+)?file|new\s+(?:\w+\s+)?file|simpan\s+ke)\b",
+            msg_lower,
+        )
     )
     wants_modify = bool(
         primary_attached

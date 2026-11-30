@@ -266,6 +266,52 @@ class UniversalLearningAndKMPTests(unittest.TestCase):
         ).get_json()
         self.assertTrue(fict["abstained"])
 
+    def test_08_buatkan_file_dart_creates_new_file_instead_of_appending_active_file(self) -> None:
+        """Perintah 'buatkan file dart' membuat file BARU terpisah (action_hint='create'), bukan menyisipkan ke file aktif."""
+        ws_dir = self.tmp / "ws_demo"
+        ws_dir.mkdir(parents=True, exist_ok=True)
+        active_dart = ws_dir / "generated_dart.dart"
+        active_dart.write_text("// file lama\n", encoding="utf-8")
+        # Simulasikan main.dart sudah ada agar diuji auto-increment -> main_2.dart!
+        (ws_dir / "main.dart").write_text("void main() {}\n", encoding="utf-8")
+
+        res = self.client.post(
+            "/chat",
+            json={
+                "message": "buatkan file dart",
+                "engine_mode": "classic",
+                "online_docs_enabled": False,
+                "context": {
+                    "workspacePath": str(ws_dir),
+                    "fileName": "generated_dart.dart",
+                    "filePath": str(active_dart),
+                    "languageId": "dart",
+                },
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.get_json()
+        self.assertEqual(body["analysis"]["intent"], "create_files")
+        proposals = body.get("proposed_changes") or []
+        self.assertEqual(len(proposals), 1)
+        self.assertEqual(proposals[0]["action_hint"], "create")
+        self.assertEqual(proposals[0]["file_name"], "main_2.dart")
+        self.assertNotIn("generated_dart.dart", proposals[0]["target_path"])
+        self.assertIn("void main()", proposals[0]["code"])
+        self.assertNotIn("package:flutter", proposals[0]["code"])
+
+        # Dengan nama eksplisit tanpa .dart: "buatkan file dart bernama profil" -> profil.dart
+        res_named = self.client.post(
+            "/chat",
+            json={
+                "message": "buatkan file dart bernama profil",
+                "engine_mode": "classic",
+                "context": {"workspacePath": str(ws_dir)},
+            },
+        ).get_json()
+        self.assertEqual(res_named["analysis"]["intent"], "create_files")
+        self.assertEqual(res_named["proposed_changes"][0]["file_name"], "profil.dart")
+
 
 if __name__ == "__main__":
     unittest.main()
