@@ -390,6 +390,67 @@ class UniversalLearningAndKMPTests(unittest.TestCase):
         self.assertIn("Workspace Aktif", captured_ctx["rag"])
         self.assertIn("Flutter/Dart", captured_ctx["rag"])
 
+    def test_10_active_file_soft_lang_explain_guard_and_truncation_cleanup(self) -> None:
+        """1) Tab .dart aktif tidak boleh memblokir KB GitHub bahasa lain di Classic;
+        2) Permintaan penjelasan murni tidak membuat proposed_change;
+        3) Potongan markdown putus ('• **P' / fence tak tertutup) dibersihkan rapi."""
+        from local_llm_client import _clean_truncated_markdown
+        from services.proposal_builder import build_proposed_change
+
+        dart_ctx = {"languageId": "dart", "fileName": "generated_dart.dart"}
+
+        # 1. Classic Local tetap bisa menjawab entri hasil belajar GitHub lintas bahasa walau tab .dart terbuka
+        for prompt, must_contain in (
+            ("apa itu Fetch API", "Fetch API"),
+            ("cara menggunakan perintah nginx", "nginx"),
+        ):
+            r = self.client.post(
+                "/chat",
+                json={
+                    "message": prompt,
+                    "engine_mode": "classic",
+                    "online_docs_enabled": False,
+                    "context": dart_ctx,
+                },
+            )
+            self.assertEqual(r.status_code, 200)
+            body = r.get_json()
+            self.assertFalse(body["abstained"], f"Classic Local tidak boleh abstain untuk '{prompt}' walau tab .dart aktif")
+            self.assertIn(must_contain.lower(), body["answer"].lower())
+
+        # 2. Explain-only guard: penjelasan kode tidak boleh menghasilkan proposed_change mutasi file
+        kb = self.app.extensions["ula"]["kb"]
+        proposal_explain = build_proposed_change(
+            kb=kb,
+            message="jelaskan fungsi readJsonFile pada baris 202-219",
+            code="Future<void> readJsonFile() async {}",
+            code_language="dart",
+            extracted_vars={},
+            context=dart_ctx,
+        )
+        self.assertIsNone(proposal_explain)
+
+        # Sebaliknya bila memang minta ubah/refactor, proposed_change tetap dibuat
+        proposal_edit = build_proposed_change(
+            kb=kb,
+            message="ubah fungsi readJsonFile agar pakai try catch",
+            code="Future<void> readJsonFile() async { try {} catch (_) {} }",
+            code_language="dart",
+            extracted_vars={},
+            context=dart_ctx,
+        )
+        self.assertIsNotNone(proposal_edit)
+
+        # 3. Pembersihan markdown terpotong akibat batas token CPU Ollama
+        cleaned_bullet = _clean_truncated_markdown(
+            "Penjelasan:\n- Baris pertama selesai.\n- Baris kedua selesai.\n• **P"
+        )
+        self.assertNotIn("• **P", cleaned_bullet)
+        self.assertIn("Baris kedua selesai.", cleaned_bullet)
+
+        cleaned_fence = _clean_truncated_markdown("Contoh:\n```dart\nvoid main() {\n  print('hi');")
+        self.assertTrue(cleaned_fence.endswith("```"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,6 +29,24 @@ def build_proposed_change(
         ext = f".{ext}"
 
     msg_lower = (message or "").lower()
+    # Jangan pernah auto-stage perubahan file editor jika user HANYA bertanya penjelasan/teori tanpa minta buat/ubah kode!
+    has_write_intent = bool(
+        re.search(
+            r"\b(buat(?:kan|in)?|bikin(?:kan|in)?|tulis(?:kan)?|ubah|edit|perbaiki|fix|ganti|update|"
+            r"refactor|hapus|tambah(?:kan)?|konversi|migrasi|implementasi|create|write|modify|add|change|replace)\b",
+            msg_lower,
+        )
+    )
+    is_pure_explain = bool(
+        re.search(
+            r"\b(jelaskan|jelasin|apa\s+itu|apa\s+fungsi|apa\s+maksud|maksudnya|kenapa|mengapa|"
+            r"bagaimana\s+cara\s+kerja|apakah\s+tau|apakah\s+tahu|explain|what\s+is|why|masa\s+)\b",
+            msg_lower,
+        )
+    )
+    if is_pure_explain and not has_write_intent:
+        return None
+
     explicit_target = extracted_vars.get("target_file", "").strip()
     if not explicit_target and primary_attached and primary_attached.get("filePath"):
         explicit_target = str(primary_attached["filePath"]).strip()

@@ -15,6 +15,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { mergeCodeInPlace } from './inPlacePatcher';
 
 export type ChangeMode = 'create' | 'modify';
 export type ChangeStatus = 'pending' | 'accepted' | 'rejected';
@@ -244,6 +245,7 @@ export class ChangeManager implements vscode.TextDocumentContentProvider {
     actionHint?: 'create' | 'modify' | 'auto';
     replaceFull?: boolean;
     forceMode?: 'create' | 'modify_active';
+    selectedRange?: { filePath?: string; startLine: number; endLine: number };
   }): Promise<FileProposal | null> {
     const cleanCode = (params.code || '').trimEnd();
     if (!cleanCode) {
@@ -273,21 +275,49 @@ export class ChangeManager implements vscode.TextDocumentContentProvider {
           path.extname(editor.document.fileName).toLowerCase() === ext.toLowerCase())
     );
 
+    const applySmartModify = (targetFsPath: string, origText: string): string | null => {
+      const selMatchesTarget = Boolean(
+        params.selectedRange &&
+          (!params.selectedRange.filePath ||
+            path.resolve(params.selectedRange.filePath) === path.resolve(targetFsPath))
+      );
+      if (
+        editor &&
+        !editor.document.isUntitled &&
+        path.resolve(editor.document.uri.fsPath) === path.resolve(targetFsPath) &&
+        !editor.selection.isEmpty
+      ) {
+        const endLine =
+          editor.selection.end.character === 0 && editor.selection.end.line > editor.selection.start.line
+            ? editor.selection.end.line
+            : editor.selection.end.line + 1;
+        const res = mergeCodeInPlace(origText, cleanCode, {
+          language: params.language,
+          replaceFull: Boolean(params.replaceFull),
+          startLine: editor.selection.start.line + 1,
+          endLine,
+        });
+        return res.changed ? res.content : null;
+      }
+      const res = mergeCodeInPlace(origText, cleanCode, {
+        language: params.language,
+        replaceFull: Boolean(params.replaceFull),
+        startLine: selMatchesTarget ? params.selectedRange?.startLine : undefined,
+        endLine: selMatchesTarget ? params.selectedRange?.endLine : undefined,
+      });
+      return res.changed ? res.content : null;
+    };
+
     if (params.forceMode === 'modify_active' && editor && !editor.document.isUntitled) {
       targetPath = editor.document.uri.fsPath;
       originalContent = this.getTrueOriginalContent(targetPath);
       mode = 'modify';
-      if (!editor.selection.isEmpty) {
-        const current = editor.document.getText();
-        const startOffset = editor.document.offsetAt(editor.selection.start);
-        const endOffset = editor.document.offsetAt(editor.selection.end);
-        proposedContent = current.slice(0, startOffset) + cleanCode + current.slice(endOffset);
-      } else if (originalContent.trim() === '') {
-        proposedContent = cleanCode + '\n';
-      } else {
-        proposedContent = originalContent.trimEnd() + '\n\n' + cleanCode + '\n';
+      const merged = applySmartModify(targetPath, originalContent);
+      if (merged === null) {
+        return null;
       }
-      summaryNote = 'Perubahan diterapkan langsung di editor (klik Accept untuk simpan atau Reject untuk batal)';
+      proposedContent = merged;
+      summaryNote = 'Perubahan diterapkan langsung di tempat (klik Accept untuk simpan atau Reject untuk batal)';
     } else if (params.explicitTargetFile && (baseDir || path.isAbsolute(params.explicitTargetFile))) {
       targetPath = path.isAbsolute(params.explicitTargetFile)
         ? params.explicitTargetFile
@@ -296,11 +326,12 @@ export class ChangeManager implements vscode.TextDocumentContentProvider {
       if (fs.existsSync(targetPath)) {
         originalContent = this.getTrueOriginalContent(targetPath);
         mode = 'modify';
-        proposedContent =
-          params.replaceFull || originalContent.trim() === ''
-            ? cleanCode + '\n'
-            : originalContent.trimEnd() + '\n\n' + cleanCode + '\n';
-        summaryNote = 'Perubahan diterapkan langsung di editor (klik Accept untuk simpan atau Reject untuk batal)';
+        const merged = applySmartModify(targetPath, originalContent);
+        if (merged === null) {
+          return null;
+        }
+        proposedContent = merged;
+        summaryNote = 'Perubahan diterapkan langsung di tempat (klik Accept untuk simpan atau Reject untuk batal)';
       } else {
         mode = 'create';
         originalContent = '';
@@ -316,17 +347,12 @@ export class ChangeManager implements vscode.TextDocumentContentProvider {
       targetPath = editor.document.uri.fsPath;
       originalContent = this.getTrueOriginalContent(targetPath);
       mode = 'modify';
-      if (!editor.selection.isEmpty) {
-        const current = editor.document.getText();
-        const startOffset = editor.document.offsetAt(editor.selection.start);
-        const endOffset = editor.document.offsetAt(editor.selection.end);
-        proposedContent = current.slice(0, startOffset) + cleanCode + current.slice(endOffset);
-      } else if (originalContent.trim() === '') {
-        proposedContent = cleanCode + '\n';
-      } else {
-        proposedContent = originalContent.trimEnd() + '\n\n' + cleanCode + '\n';
+      const merged = applySmartModify(targetPath, originalContent);
+      if (merged === null) {
+        return null;
       }
-      summaryNote = 'Perubahan diterapkan langsung di editor (klik Accept untuk simpan atau Reject untuk batal)';
+      proposedContent = merged;
+      summaryNote = 'Perubahan diterapkan langsung di tempat (klik Accept untuk simpan atau Reject untuk batal)';
     } else {
       const rootDir = baseDir || process.cwd();
       targetPath = path.resolve(rootDir, fallbackName);
@@ -344,11 +370,12 @@ export class ChangeManager implements vscode.TextDocumentContentProvider {
       if (fs.existsSync(targetPath)) {
         originalContent = this.getTrueOriginalContent(targetPath);
         mode = 'modify';
-        proposedContent =
-          params.replaceFull || originalContent.trim() === ''
-            ? cleanCode + '\n'
-            : originalContent.trimEnd() + '\n\n' + cleanCode + '\n';
-        summaryNote = 'Perubahan diterapkan langsung di editor (klik Accept untuk simpan atau Reject untuk batal)';
+        const merged = applySmartModify(targetPath, originalContent);
+        if (merged === null) {
+          return null;
+        }
+        proposedContent = merged;
+        summaryNote = 'Perubahan diterapkan langsung di tempat (klik Accept untuk simpan atau Reject untuk batal)';
       } else {
         mode = 'create';
         originalContent = '';

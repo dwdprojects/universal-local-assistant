@@ -1197,15 +1197,26 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             serializedProposals.push(this.changeManager.serialize(created));
           }
         }
-      } else if (response.code && response.code.trim()) {
+      } else if (response.code && response.code.trim() && response.proposed_change) {
         const hint = response.proposed_change;
+        const primarySnippet =
+          Array.isArray(ctx.selectedSnippets) && ctx.selectedSnippets.length > 0
+            ? ctx.selectedSnippets[0]
+            : undefined;
         const created = await this.changeManager.createProposalFromCode({
           code: response.code,
           language: response.code_language || response.analysis.language,
-          suggestedFileName: hint?.suggested_file_name,
-          explicitTargetFile: hint?.explicit_target_file || attachedFiles[0]?.filePath,
-          actionHint: hint?.action_hint || (attachedFiles.length > 0 ? 'modify' : 'auto'),
-          replaceFull: Boolean(hint?.replace_full),
+          suggestedFileName: hint.suggested_file_name,
+          explicitTargetFile: hint.explicit_target_file || primarySnippet?.filePath || attachedFiles[0]?.filePath,
+          actionHint: hint.action_hint || (attachedFiles.length > 0 || primarySnippet ? 'modify' : 'auto'),
+          replaceFull: Boolean(hint.replace_full),
+          selectedRange: primarySnippet
+            ? {
+                filePath: primarySnippet.filePath,
+                startLine: primarySnippet.startLine,
+                endLine: primarySnippet.endLine,
+              }
+            : undefined,
         });
         if (created) {
           serializedProposals.push(this.changeManager.serialize(created));

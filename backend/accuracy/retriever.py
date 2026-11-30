@@ -419,6 +419,7 @@ class HybridRetriever:
         intent: str | None = None,
         active_sdk_versions: dict[str, str] | None = None,
         top_k: int = 5,
+        language_source: str = "",
     ) -> list[RetrievedEvidence]:
         """Menjalankan Hybrid Retrieval (Exact Symbol + BM25 + TF-IDF + Fuzzy) lalu RRF + Rerank."""
         q_clean = (query or "").strip()
@@ -559,11 +560,18 @@ class HybridRetriever:
                 # Rerank: kesesuaian bahasa & intent (hanya jika content_sc bermakna)
                 lang_match = bool(norm_lang and it["language"] == norm_lang)
                 intent_match = bool(norm_intent and it["intent"] == norm_intent)
+                is_soft_lang_hint = language_source in ("active_file", "brain_memory", "default")
                 if norm_lang:
                     if lang_match and content_sc >= 0.22:
                         score += min(0.16, 0.30 * content_sc)
                     elif not lang_match and it["language"] != "general":
-                        score *= 0.35
+                        # Jika bahasa hanya berasal dari tab editor aktif (bukan disebut user) dan bukti lain
+                        # cocok kuat (mis. tanya MDN Fetch API / nginx / Docker saat tab .dart terbuka),
+                        # gunakan tie-breaker ringan (0.86x) alih-alih membunuh skor (0.35x)!
+                        if is_soft_lang_hint and content_sc >= 0.42:
+                            score *= 0.86
+                        else:
+                            score *= 0.35
                 if norm_intent and intent_match and content_sc >= 0.22:
                     score += min(0.08, 0.16 * content_sc)
 

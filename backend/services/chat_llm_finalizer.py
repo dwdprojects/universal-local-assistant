@@ -301,7 +301,9 @@ def finalize_and_record(
             re.search(r"\b(buat|bikin|kode|code|html|css|flutter|python|ubah|edit|perbaiki)\b", msg_l)
         )
         if is_cpu_tier and (is_file_inspect or (is_image_read and not wants_code_from_media)):
-            eff_predict = min(eff_predict, 280)
+            eff_predict = min(eff_predict, 360)
+        elif is_cpu_tier and resp_intent == "explain_selection" and not wants_code_from_media:
+            eff_predict = max(eff_predict, 400)
 
         if norm_mode == "external_llm":
             eff_url = (external_llm_url or "").strip()
@@ -479,9 +481,22 @@ def finalize_and_record(
                         ),
                     }
                 else:
+                    # Di laptop CPU-only, pakai model cepat 1.5b (bila terpasang) untuk penjelasan/obrolan singkat
+                    # tanpa permintaan coding berat agar respons 2.5x lebih cepat dari 3b!
+                    target_ollama_model = eff_ollama_model
+                    if (
+                        is_cpu_tier
+                        and not raw_images_b64
+                        and not wants_code_from_media
+                        and resp_intent in ("explain_selection", "inspect_file", "general_qa")
+                    ):
+                        target_ollama_model = pick_fast_cpu_helper_model(
+                            eff_ollama_model,
+                            ollama_url=ollama_url or ollama_client.base_url,
+                        )
                     llm_res = ollama_client.generate(
                         user_message=safe_message_for_memory or effective_query,
-                        model=eff_ollama_model,
+                        model=target_ollama_model,
                         rag_context="\n\n".join(rag_parts),
                         ollama_url=ollama_url,
                         history=[] if is_file_inspect else session_mem.get("recent_messages", []),

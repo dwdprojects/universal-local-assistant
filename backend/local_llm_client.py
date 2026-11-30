@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
 import re
 import time
 from typing import Any
@@ -118,6 +119,34 @@ _CASUAL_CHAT_RE = re.compile(
 def is_casual_conversation(message: str) -> bool:
     """Deteksi sapaan/percakapan ringan agar tidak salah membuat file kode baru."""
     return bool(_CASUAL_CHAT_RE.match((message or "").strip()))
+
+
+def _clean_truncated_markdown(text: str) -> str:
+    """Merapikan akhir respons yang terpotong batas token (`done_reason == 'length'`) agar tidak menyisakan `• **P`."""
+    raw = (text or "").rstrip()
+    if not raw:
+        return ""
+    # Jika di dalam blok kode yang belum ditutup, tutup bersih agar Markdown tidak rusak
+    if raw.count("```") % 2 == 1:
+        return raw + "\n```"
+    lines = raw.splitlines()
+    # Buang baris terakhir bila terlalu pendek/terputus di tengah token Markdown (mis. "- **P", "* **", "3. ")
+    while len(lines) > 1:
+        last = lines[-1].strip()
+        if (
+            len(last) <= 18
+            and (last.startswith(("-", "*", "•")) or last.count("**") % 2 == 1 or not last.endswith((".", "!", "?", "`", ")")))
+        ):
+            lines.pop()
+            continue
+        if last.count("**") % 2 == 1 or last.count("`") % 2 == 1:
+            lines.pop()
+            continue
+        break
+    cleaned = "\n".join(lines).rstrip()
+    if cleaned and not cleaned.endswith((".", "!", "?", "`", "```", ")")):
+        cleaned += "..."
+    return cleaned
 
 
 def parse_llm_response(content: str, user_message: str = "") -> tuple[str, str, str]:
@@ -442,17 +471,24 @@ class LocalOllamaClient:
 
         messages.append(user_msg_obj)
 
+        # Optimasi kecepatan CPU: gunakan jumlah core fisik (~logical/2) agar tidak contention memory bandwidth
+        logical_cpus = os.cpu_count() or 4
+        cpu_threads = max(2, min(8, logical_cpus // 2 if logical_cpus >= 4 else logical_cpus))
+        options: dict[str, Any] = {
+            "temperature": 0.2,
+            "num_ctx": int(max(1024, min(num_ctx, 16384))),
+            "num_predict": int(max(220, min(num_predict, 4096))),
+        }
+        if num_ctx < 4096:
+            options["num_thread"] = cpu_threads
+
         body = json.dumps(
             {
                 "model": model,
                 "stream": False,
-                "keep_alive": "20m",
+                "keep_alive": "30m",
                 "messages": messages,
-                "options": {
-                    "temperature": 0.2,
-                    "num_ctx": int(max(1024, min(num_ctx, 16384))),
-                    "num_predict": int(max(160, min(num_predict, 4096))),
-                },
+                "options": options,
             }
         ).encode("utf-8")
 
@@ -467,7 +503,11 @@ class LocalOllamaClient:
             with urlopen(req, timeout=self.timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 content = ((data.get("message") or {}).get("content") or "").strip()
+                done_reason = str(data.get("done_reason") or "").strip().lower()
                 elapsed_ms = int((time.monotonic() - started) * 1000)
+
+                if done_reason == "length" and content:
+                    content = _clean_truncated_markdown(content)
 
                 clean_answer, extracted_code, extracted_lang = parse_llm_response(
                     content=content,

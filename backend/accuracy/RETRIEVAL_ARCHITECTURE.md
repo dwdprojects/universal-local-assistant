@@ -18,8 +18,9 @@ Dokumen ini menjelaskan cara kerja mesin pencarian hibrida (`HybridRetriever`), 
    - `TfidfVectorizer` menghitung *cosine similarity* sparse tervektorisasi pada seluruh korpus.
    - Bila total dokumen `> candidate_pool_size` (default `120`), sistem mengambil gabungan top-60 BM25 + top-60 TF-IDF.
    - **Safety-net typo**: jika recall exact/sparse menghasilkan `< 20` kandidat (misalnya query banyak salah ketik), sistem menambahkan kandidat berbahasa sama hingga batas pool agar fuzzy tetap menangkap typo.
-3. **Stage 2 — Fuzzy + RRF Rerank**
+3. **Stage 2 — Fuzzy + RRF Rerank & Soft Active-File Language Tie-Breaker**
    - `rapidfuzz`, guard *out-of-domain / OOV*, pengecekan kesesuaian versi SDK (`min_sdk_version`/`max_sdk_version`), dan *Reciprocal Rank Fusion (RRF, k=60)* hanya dijalankan pada kandidat Stage 1 — bukan seluruh ribuan entri.
+   - **Soft Tie-Breaker Bahasa Tab Aktif (`language_source`)**: ketika bahasa terdeteksi hanya sebagai *fallback* pasif dari tab editor (`active_file`, `brain_memory`, atau `default`) dan bukan disebut eksplisit di pertanyaan user, entri lintas bahasa dari hasil belajar GitHub Actions yang memiliki kecocokan konten kuat (`content_sc >= 0.42`) hanya mendapat pengali ringan `0.86x` (bukan penalti keras `0.35x`). Contoh: saat tab `generated_dart.dart` terbuka, pertanyaan `"apa itu Fetch API"` atau `"cara menggunakan perintah nginx"` di mode `Classic Local` tetap terjawab instan (`< 80 ms`, `Verified`) tanpa terblokir penalti bahasa Dart.
 4. **Indeks Dokumen SQLite Tanpa Batas 400**
    - `HybridRetriever.rebuild()` memuat dokumen terbaru hingga `max_indexed_docs=5000` (`ORDER BY updated_at DESC LIMIT ?`), menggantikan batas lama `LIMIT 400`.
 

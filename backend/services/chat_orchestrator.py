@@ -214,6 +214,7 @@ class ChatOrchestrator:
             intent=analysis.intent,
             active_sdk_versions=active_sdk_map,
             top_k=5,
+            language_source=analysis.language_source,
         )
 
         # Siapkan konteks RAG dari bukti KB/SDK teratas (termasuk hasil belajar GitHub Actions)
