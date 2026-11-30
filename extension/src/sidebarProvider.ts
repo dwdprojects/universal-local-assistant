@@ -452,6 +452,20 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             vscode.window.showErrorMessage(`Gagal menyimpan ke KB offline: ${errMsg}`);
           }
           break;
+        case 'enableAutoAiAndRetry': {
+          const cfg = vscode.workspace.getConfiguration('universalAssistant');
+          await cfg.update('engineMode', 'auto', vscode.ConfigurationTarget.Global);
+          await cfg.update('onlineDocsEnabled', true, vscode.ConfigurationTarget.Global);
+          this.notifyContextChanged();
+          vscode.window.showInformationMessage(
+            'Mode Auto AI + Smart Web Search aktif! Memproses ulang pertanyaan Anda...'
+          );
+          const retryQuery = typeof msg.query === 'string' ? msg.query.trim() : '';
+          if (retryQuery) {
+            await this.handleUserQuestion(retryQuery);
+          }
+          break;
+        }
         case 'showAccuracyMetrics':
           await this.callbacks.onShowAccuracyMetrics();
           break;

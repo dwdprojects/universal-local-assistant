@@ -404,10 +404,10 @@ class LocalOllamaClient:
             compact=num_ctx < 4096,
         )
 
-        # Pada konteks kecil (CPU-only), batasi riwayat agar prefill prompt jauh lebih cepat
-        max_turns = 3 if num_ctx >= 4096 else 2
-        u_cap = 260 if num_ctx >= 4096 else 160
-        a_cap = 320 if num_ctx >= 4096 else 180
+        # Jaga memori percakapan lintas giliran agar tetap nyambung tanpa membebani CPU
+        max_turns = 4 if num_ctx >= 4096 else 3
+        u_cap = 320 if num_ctx >= 4096 else 200
+        a_cap = 380 if num_ctx >= 4096 else 220
 
         messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
         for turn in (history or [])[-max_turns:]:

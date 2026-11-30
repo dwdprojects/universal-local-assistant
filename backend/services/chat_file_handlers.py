@@ -140,6 +140,60 @@ def try_handle_file_snippet_error_media(
                 None,
             )
 
+        # Tangkap keluhan / koreksi percakapan alami atas aksi sebelumnya (mis. "masa buat disini", "kok disini", "bukan itu")
+        # agar di mode Classic tidak malah mencetak "Analisis Potongan Kode" yang tidak nyambung!
+        if re.search(
+            r"\b(masa\s+|kok\s+(?:buat|bikin|taruh|disini|di\s+sini|gitu|begini)|"
+            r"(?:bukan|jangan)\s+(?:disini|di\s+sini|itu|begini|begitu)|salah\s+(?:tempat|file)|"
+            r"maksudku|maksud\s+saya)\b",
+            msg_l,
+        ) and not re.search(r"\b(jelaskan|jelasin|apa\s+maksudnya|maksudnya\s+apa)\b", msg_l):
+            first_sn = selected_snippets[0]
+            sn_name = str(first_sn.get("fileName") or "file")
+            sn_s = int(first_sn.get("startLine") or 1)
+            sn_e = int(first_sn.get("endLine") or sn_s)
+            ref_lbl = f"{sn_name}#L{sn_s}" + (f"-{sn_e}" if sn_e > sn_s else "")
+            return (
+                {
+                    "status": "ok",
+                    "needs_clarification": False,
+                    "abstained": False,
+                    "can_learn": False,
+                    "verified_status": "verified",
+                    "confidence": 0.9,
+                    "answer": (
+                        f"Maaf, saya mengerti Anda menyoroti bagian **`{ref_lbl}`** yang tidak seharusnya berada di file tersebut.\n\n"
+                        "- Anda bisa membatalkannya langsung lewat tombol **Reject** atau **`Ctrl+Z`** pada file tersebut.\n"
+                        "- Untuk membuat file baru terpisah, cukup ketik misalnya `buatkan file dart` atau `buatkan file dart bernama app`.\n"
+                        "- Untuk percakapan lanjutan yang lebih bebas dan nyambung, ubah mode **`Classic` → `Auto AI`** di pojok kiri bawah."
+                    ),
+                    "code": "",
+                    "code_language": str(first_sn.get("languageId") or "plaintext"),
+                    "proposed_change": None,
+                    "sources": [
+                        {
+                            "type": "selected_snippet",
+                            "label": f"Konteks Potongan Terpilih ({ref_lbl})",
+                            "sdk_version": None,
+                            "score": 0.9,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": str(first_sn.get("languageId") or analysis.language or "general"),
+                        "language_confidence": 0.95,
+                        "language_source": "selected_snippet",
+                        "intent": "explain_selection",
+                        "intent_confidence": 0.95,
+                        "topic": "conversational_correction",
+                        "extracted_vars": analysis.extracted_vars,
+                        "best_score": 0.9,
+                    },
+                },
+                None,
+            )
+
         sel_text_all = "\n".join(str(s.get("content") or "") for s in selected_snippets)
         sel_err = error_analyzer.analyze_text(f"{message}\n{sel_text_all}")
         sel_analysis = analyze_selected_snippets(message, selected_snippets)

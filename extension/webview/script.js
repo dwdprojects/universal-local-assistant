@@ -1059,6 +1059,27 @@
     }
 
     if (p.can_learn) {
+      const ctaRow = document.createElement('div');
+      ctaRow.style.display = 'flex';
+      ctaRow.style.flexWrap = 'wrap';
+      ctaRow.style.gap = '8px';
+
+      if (p.abstained && p.flags && p.flags.engine_mode === 'classic' && p.originalQuestion) {
+        const autoBtn = document.createElement('button');
+        autoBtn.type = 'button';
+        autoBtn.className = 'action-cta';
+        autoBtn.textContent = 'Aktifkan Auto AI + Web & Jawab Ulang';
+        autoBtn.addEventListener('click', () => {
+          autoBtn.disabled = true;
+          autoBtn.textContent = 'Mengaktifkan Auto AI...';
+          vscode.postMessage({
+            type: 'enableAutoAiAndRetry',
+            query: p.originalQuestion || '',
+          });
+        });
+        ctaRow.appendChild(autoBtn);
+      }
+
       const learnBtn = document.createElement('button');
       learnBtn.type = 'button';
       learnBtn.className = 'action-cta';
@@ -1072,7 +1093,8 @@
           code: p.code || '',
         });
       });
-      wrapper.appendChild(learnBtn);
+      ctaRow.appendChild(learnBtn);
+      wrapper.appendChild(ctaRow);
     }
 
     // Action & Feedback Bar Halus (ikon SVG borderless tanpa kotak kaku)

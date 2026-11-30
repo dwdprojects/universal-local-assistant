@@ -13,6 +13,7 @@ from local_llm_client import is_casual_conversation, pick_fast_cpu_helper_model
 from remote_llm_client import probe_local_llm_providers
 from services.chat_mention_resolver import LOCAL_IMAGE_OR_FILE_QUESTION_RE
 from services.proposal_builder import build_proposed_change
+from services.workspace_snapshot import build_workspace_snapshot
 
 _AUTO_FAST_INTENTS = frozenset(
     {
@@ -91,7 +92,13 @@ def finalize_and_record(
     web_rag_text = ""
     web_refs: list[dict[str, Any]] = []
     resp_intent_early = resp_dict.get("analysis", {}).get("intent") or ""
-    wants_explicit_web = bool(re.search(r"\b(cari di web|browsing|dokumentasi online|web search|google)\b", msg_l))
+    wants_explicit_web = bool(
+        re.search(
+            r"\b(cari\s+di\s+web|browsing|dokumentasi\s+online|web\s+search|google|"
+            r"terbaru|latest|rilis|release|versi\s+terbaru|berita|2025|2026)\b",
+            msg_l,
+        )
+    )
     has_local_file_or_image_focus = bool(
         image_analyses
         or saved_images
@@ -99,8 +106,17 @@ def finalize_and_record(
         or mentioned_local_tokens
         or LOCAL_IMAGE_OR_FILE_QUESTION_RE.search(message or "")
     )
+    # Smart Auto-Web (gaya Antigravity): jika KB lokal sudah sangat yakin (>= 78%) & user tidak minta info web/terbaru,
+    # lewati scraping web agar respons tetap instan (< 50 ms); cari web otomatis saat KB abstain / ragu / info terbaru!
+    kb_already_confident = bool(
+        not resp_dict.get("abstained")
+        and not resp_dict.get("needs_clarification")
+        and float(resp_dict.get("confidence") or 0.0) >= 0.78
+        and not wants_explicit_web
+    )
     skip_web_search = (
         resp_intent_early in _SKIP_WEB_INTENTS
+        or kb_already_confident
         or (resp_intent_early == "explain_selection" and not wants_explicit_web)
         or (has_local_file_or_image_focus and not wants_explicit_web)
         or is_casual_conversation(message)
@@ -194,10 +210,15 @@ def finalize_and_record(
 
     classic_latency_ms = int((time.monotonic() - req_started) * 1000)
 
-    # 3. AUTO SMART AI (Zero-Dead-End Escalation) / OPSI 2 (Ollama Lokal) / OPSI 3 (Local/LAN) / COMPARE MODE
+    # 3. AUTO SMART AI (Zero-Dead-End + Conversational Selection Escalation) / OPSI 2 / OPSI 3 / COMPARE
     engine_used = "classic_local"
     resp_intent = resp_dict.get("analysis", {}).get("intent") or ""
-    auto_escalate_unknown = bool(resp_dict.get("abstained") or resp_dict.get("needs_clarification"))
+    auto_escalate_unknown = bool(
+        resp_dict.get("abstained")
+        or resp_dict.get("needs_clarification")
+        or resp_intent == "explain_selection"
+        or online_used
+    )
     auto_should_call_llm = (
         norm_mode == "auto"
         and resp_intent not in _AUTO_FAST_INTENTS
@@ -217,6 +238,9 @@ def finalize_and_record(
         is_cpu_tier = int(hw_inference_profile.get("num_ctx", 2048)) < 4096
 
         if not is_file_inspect and not is_image_read:
+            ws_snap = build_workspace_snapshot(effective_context)
+            if ws_snap:
+                rag_parts.append(ws_snap)
             stored_versions = version_tracker.get_stored_versions()
             if stored_versions:
                 ver_line = ", ".join(f"{v['tool_name']} {v['version']}" for v in stored_versions.values())

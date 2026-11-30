@@ -79,15 +79,20 @@ def build_domain_system_prompt(message: str, language: str = "", compact: bool =
     guidance = _DOMAIN_GUIDANCE.get(domain, _DOMAIN_GUIDANCE["general"])
 
     base = (
-        "Kamu adalah Coding Agent lokal profesional berbahasa Indonesia (seperti Antigravity) yang unggul di "
-        "Flutter/Mobile UI (BLoC/Cubit), Web UI modern, Backend/REST API, debugging, dan penalaran umum. "
+        "Kamu adalah Coding Agent lokal profesional berbahasa Indonesia (bergaya Antigravity IDE) yang cerdas, "
+        "nyambung dengan riwayat percakapan sebelumnya, dan unggul di Flutter/Mobile (BLoC/Cubit), Kotlin/KMP, "
+        "Web UI modern, Backend/REST API, debugging, serta penalaran umum. "
         f"{guidance} "
-        "Gunakan FAKTA FILE LOKAL, HASIL CLI/BROWSER AGENT, atau REFERENSI WEB LIVE bila diberikan. "
-        "Untuk pertanyaan singkat, matematika, atau penjelasan konsep, jawab langsung dengan teks biasa rapi TANPA blok kode palsu. "
-        "HANYA keluarkan blok kode markdown berlabel bahasa pemrograman asli (```dart, ```python, ```html, ```typescript, ```go, dll.) "
-        "jika pengguna meminta pembuatan atau perbaikan kode."
+        "ATURAN NYAMBUNG & AKURAT: "
+        "1) Baca riwayat giliran chat sebelumnya dengan teliti — jika pengguna menyanggah, mengoreksi, atau melanjutkan "
+        "(mis. 'masa buat disini', 'ubah yang tadi', 'kenapa error'), tanggapi langsung dengan nyambung dan solutif. "
+        "2) Gabungkan konteks Workspace Aktif, Referensi Knowledge Base GitHub ([KB-1..3]), dan Referensi Web Live ([1..3]) "
+        "bila tersedia agar jawaban selalu mutakhir dan akurat. "
+        "3) Untuk diskusi, klarifikasi, konsep, atau matematika, jawab dengan teks Bahasa Indonesia yang mengalir rapi TANPA blok kode palsu. "
+        "4) HANYA keluarkan blok kode markdown berlabel bahasa pemrograman asli (```dart, ```python, ```go, ```html, dll.) "
+        "jika pengguna benar-benar meminta pembuatan atau perbaikan kode."
     )
-    if compact and len(base) > 680:
-        return base[:680]
+    if compact and len(base) > 900:
+        return base[:900]
     return base
 

@@ -312,6 +312,84 @@ class UniversalLearningAndKMPTests(unittest.TestCase):
         self.assertEqual(res_named["analysis"]["intent"], "create_files")
         self.assertEqual(res_named["proposed_changes"][0]["file_name"], "profil.dart")
 
+    def test_09_workspace_snapshot_smart_web_and_conversational_snippet_handling(self) -> None:
+        """Workspace snapshot, Smart Auto-Web (skip web bila KB yakin), & keluhan 'masa buat disini' tetap nyambung."""
+        from services.workspace_snapshot import build_workspace_snapshot
+
+        ws_dir = self.tmp / "flutter_app"
+        ws_dir.mkdir(parents=True, exist_ok=True)
+        (ws_dir / "pubspec.yaml").write_text("name: demo\ndependencies:\n  flutter:\n    sdk: flutter\n  flutter_bloc: ^9.0.0\n", encoding="utf-8")
+        (ws_dir / "main.dart").write_text("void main() {}\n", encoding="utf-8")
+
+        snap = build_workspace_snapshot({"workspacePath": str(ws_dir), "fileName": "main.dart", "languageId": "dart"})
+        self.assertIn("Flutter/Dart", snap)
+        self.assertIn("flutter_bloc", snap)
+        self.assertIn("main.dart", snap)
+
+        # 1. Smart Auto-Web: bila KB sudah sangat yakin (KMP terverifikasi >= 78%) & tidak minta info terbaru,
+        # web search TIDAK dipanggil meski online_docs_enabled=True (tetap instan!)
+        ula = self.app.extensions["ula"]
+        with patch.object(ula["online_docs"], "search") as mock_web:
+            r_fast = self.client.post(
+                "/chat",
+                json={"message": "apakah tau tentang KMP di kotlin ?", "engine_mode": "classic", "online_docs_enabled": True},
+            ).get_json()
+            self.assertFalse(r_fast["abstained"])
+            mock_web.assert_not_called()
+
+        # 2. Keluhan alami 'masa buat disini' pada snippet terpilih TIDAK lagi mencetak 'Analisis Potongan Kode' kaku!
+        sn_payload = [
+            {
+                "id": "generated_dart.dart:202-219",
+                "fileName": "generated_dart.dart",
+                "startLine": 202,
+                "endLine": 219,
+                "languageId": "dart",
+                "content": "Future<void> readJsonFile() async {}",
+            }
+        ]
+        r_comp = self.client.post(
+            "/chat",
+            json={
+                "message": "masa buat disini",
+                "engine_mode": "classic",
+                "context": {"workspacePath": str(ws_dir), "selectedSnippets": sn_payload},
+            },
+        ).get_json()
+        self.assertNotIn("Analisis Potongan Kode", r_comp["answer"])
+        self.assertIn("Reject", r_comp["answer"])
+
+        # 3. Di mode Auto AI, 'masa buat disini' pada snippet langsung dieskalasi ke Ollama dengan Workspace Snapshot!
+        captured_ctx: dict[str, str] = {}
+
+        def fake_ollama(**kwargs):
+            captured_ctx["rag"] = str(kwargs.get("rag_context") or "")
+            return {
+                "ok": True,
+                "available": True,
+                "model": "qwen2.5-coder:3b",
+                "latency_ms": 210,
+                "answer": "Maaf, kode tadi tidak seharusnya masuk ke generated_dart.dart. Saya bisa buatkan file terpisah.",
+                "code": "",
+                "code_language": "plaintext",
+            }
+
+        with (
+            patch.object(ula["ollama_client"], "resolve_model_for_request", return_value=("qwen2.5-coder:3b", False)),
+            patch.object(ula["ollama_client"], "generate", side_effect=fake_ollama),
+        ):
+            r_auto = self.client.post(
+                "/chat",
+                json={
+                    "message": "masa buat disini",
+                    "engine_mode": "auto",
+                    "context": {"workspacePath": str(ws_dir), "fileName": "main.dart", "selectedSnippets": sn_payload},
+                },
+            ).get_json()
+        self.assertEqual(r_auto["flags"]["engine_used"], "auto_ollama")
+        self.assertIn("Workspace Aktif", captured_ctx["rag"])
+        self.assertIn("Flutter/Dart", captured_ctx["rag"])
+
 
 if __name__ == "__main__":
     unittest.main()
