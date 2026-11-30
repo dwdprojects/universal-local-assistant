@@ -19,7 +19,7 @@ _AUTO_FAST_INTENTS = frozenset(
         "local_math", "local_utility", "casual_chat", "os_navigation", "system_info",
         "create_files", "create_structure", "browser_recordings", "inspect_file",
         "browser_audit", "local_pc_index", "local_file_not_found", "edit_selection",
-        "learning_status", "learn_url",
+        "learning_status", "learn_url", "language_overview",
     }
 )
 _HYBRID_INSTANT_LOCAL_INTENTS = frozenset(
@@ -32,7 +32,7 @@ _HYBRID_INSTANT_LOCAL_INTENTS = frozenset(
 _SKIP_WEB_INTENTS = frozenset(
     {
         "image_analysis", "inspect_file", "local_file_not_found", "local_pc_index",
-        "learning_status", "learn_url", "edit_selection", "casual_chat", "os_navigation",
+        "learning_status", "learn_url", "language_overview", "edit_selection", "casual_chat", "os_navigation",
         "system_info", "create_files", "create_structure", "browser_audit",
         "browser_recordings", "coding_agent", "local_math", "local_utility",
     }

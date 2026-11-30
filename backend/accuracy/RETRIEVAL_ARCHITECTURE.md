@@ -5,6 +5,7 @@ Dokumen ini menjelaskan cara kerja mesin pencarian hibrida (`HybridRetriever`), 
 ## 1. Hybrid Retrieval 2-Tahap (`backend/accuracy/retriever.py`)
 
 ### Alur Kerja
+- **Fast-Path Pengenalan Bahasa Umum (`backend/accuracy/language_overview.py`)**: pertanyaan umum seperti `"jelasin tentang go"`, `"apa itu rust"`, atau `"seputar python"` langsung dirangkum dari manifest bahasa + seluruh entri & library terverifikasi di shard `knowledge/<lang>.jsonl` (tetap mengembalikan `Abstained` untuk bahasa fiktif yang tidak terdaftar).
 0. **Stage -1 — Developer Acronym Expansion (`backend/accuracy/query_expansion.py`)**
    - Sebelum pencarian dijalankan, `expand_query_acronyms()` memperluas singkatan teknis umum secara deterministik (mis. `KMP` → `kotlin multiplatform`, `CMP` → `compose multiplatform`, `ORM`, `SSR`, `JWT`, `gRPC`, `MVVM`, `SOLID`, `K8s`, dll.) tanpa model pre-trained.
    - **Guard preposisi Bahasa Indonesia**: kata pendek `"di"` (seperti `"di kotlin"`, `"di flutter"`) **tidak** diekspansi menjadi `"dependency injection"` kecuali ditulis kapital `DI` atau terdapat konteks `dependency/inject/koin/hilt/get_it`.

@@ -39,7 +39,8 @@ _LANG_AND_FILLER_TOKENS: set[str] = {
     "class", "kelas", "bernama", "named", "nama",
     "modul", "module", "paket", "package", "library", "crate", "versi", "version",
     "pada", "untuk", "dengan", "dari", "dalam", "yang", "apa", "itu", "adalah",
-    "bagaimana", "jelaskan", "tulis", "tolong", "coba", "fiktif",
+    "bagaimana", "jelaskan", "jelasin", "tentang", "seputar", "mengenai", "soal",
+    "bahasa", "pemrograman", "tulis", "tolong", "coba", "fiktif",
 }
 
 _USER_VAR_CONTEXT_RE = re.compile(

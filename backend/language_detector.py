@@ -111,7 +111,7 @@ class LanguageDetector:
         candidates: dict[str, float] = {}
 
         # Kata petunjuk eksplisit (Indonesia & Inggris) sebelum nama bahasa
-        prepositions = r"(?:di|dalam|pakai|dengan|untuk|bahasa|menggunakan|in|using|with|for)"
+        prepositions = r"(?:di|dalam|pakai|dengan|untuk|bahasa|menggunakan|tentang|seputar|mengenai|soal|itu|in|using|with|for|about)"
 
         for alias, lang_key in self.alias_to_lang.items():
             escaped = re.escape(alias)

@@ -233,6 +233,39 @@ class UniversalLearningAndKMPTests(unittest.TestCase):
         self.assertEqual(bot_res["analysis"]["intent"], "casual_chat")
         self.assertIn("Universal Local Assistant", bot_res["answer"])
 
+    def test_07_broad_language_overview_works_for_go_and_all_learned_languages(self) -> None:
+        """Pertanyaan 'jelasin tentang go' (meski tab aktif .dart) dijawab ringkasan Go + entri KB; bahasa fiktif tetap abstain."""
+        dart_ctx = {"languageId": "dart", "fileName": "generated_dart.dart"}
+
+        for prompt, expected_lang, expected_text in (
+            ("jelasin tentang go", "go", "Go (Golang)"),
+            ("apa itu rust", "rust", "Rust"),
+            ("jelaskan bahasa python", "python", "Python"),
+        ):
+            res = self.client.post(
+                "/chat",
+                json={
+                    "message": prompt,
+                    "engine_mode": "classic",
+                    "online_docs_enabled": False,
+                    "context": dart_ctx,
+                },
+            )
+            self.assertEqual(res.status_code, 200)
+            body = res.get_json()
+            self.assertFalse(body["abstained"], f"Tidak boleh abstain untuk: {prompt}")
+            self.assertEqual(body["verified_status"], "verified")
+            self.assertEqual(body["analysis"]["language"], expected_lang)
+            self.assertEqual(body["analysis"]["intent"], "language_overview")
+            self.assertIn(expected_text, body["answer"])
+
+        # Bahasa fiktif tetap WAJIB abstain (anti-halusinasi)
+        fict = self.client.post(
+            "/chat",
+            json={"message": "jelasin tentang AstroLangX99", "engine_mode": "classic", "online_docs_enabled": False},
+        ).get_json()
+        self.assertTrue(fict["abstained"])
+
 
 if __name__ == "__main__":
     unittest.main()

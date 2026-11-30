@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from accuracy.language_overview import build_language_overview_response, detect_broad_language_overview
 from file_creator import detect_create_files_request
 from learning.url_learner import detect_learn_url_request, learn_from_url
 from local_llm_client import is_casual_conversation
@@ -214,6 +215,24 @@ def try_dispatch_deterministic_tools(
             },
             None,
         )
+
+    # 2c. Pertanyaan ringkasan / pengenalan bahasa pemrograman umum ("jelasin tentang go", "apa itu rust")
+    if not saved_images and not primary_attached and not selected_snippets:
+        overview_hit = detect_broad_language_overview(
+            message=message,
+            kb=ula["kb"],
+            language_detector=ula["nlp"].language_detector,
+        )
+        if overview_hit is not None:
+            lang_key, _matched_lbl = overview_hit
+            return (
+                build_language_overview_response(
+                    lang_key=lang_key,
+                    kb=ula["kb"],
+                    version_tracker=ula["version_tracker"],
+                ),
+                None,
+            )
 
     # 3. Browser Agent + Recording
     if browser_task_pre is not None:
