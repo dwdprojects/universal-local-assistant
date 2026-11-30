@@ -12,9 +12,9 @@
     "Unlicense"
   ],
   "limits": {
-    "max_new_entries_per_run": 15,
-    "topics_per_run": 8,
-    "rotate_pages": 5,
+    "max_new_entries_per_run": 25,
+    "topics_per_run": 12,
+    "rotate_pages": 6,
     "min_answer_chars": 45,
     "max_answer_chars": 950,
     "max_code_chars": 1800,

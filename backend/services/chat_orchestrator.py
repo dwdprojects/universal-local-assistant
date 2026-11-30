@@ -216,6 +216,44 @@ class ChatOrchestrator:
             top_k=5,
         )
 
+        # Siapkan konteks RAG dari bukti KB/SDK teratas (termasuk hasil belajar GitHub Actions)
+        # agar tetap dikirim ke Ollama pada mode Auto AI / Hybrid walau Classic abstain!
+        kb_rag_blocks: list[str] = []
+        kb_rag_sources: list[dict[str, Any]] = []
+        for ev_idx, ev in enumerate(evidence_list[:3], start=1):
+            if ev.score < 0.14:
+                continue
+            ver_tag = f" [SDK v{ev.sdk_version}]" if ev.sdk_version else ""
+            block_lines = [
+                f"[KB-{ev_idx}] {ev.source_label}{ver_tag} (bahasa={ev.language}, skor={ev.score:.2f}):",
+                (ev.answer or "").strip()[:460],
+            ]
+            ev_code = (ev.code_snippet or "").strip()
+            if not ev_code and ev.code_template:
+                try:
+                    ev_code = ula["templates"].render(ev.code_template, analysis.extracted_vars).strip()
+                except Exception:
+                    ev_code = ""
+            if ev_code:
+                block_lines.append(f"Contoh kode terverifikasi:\n```{ev.language}\n{ev_code[:600]}\n```")
+            kb_rag_blocks.append("\n".join(block_lines))
+            kb_rag_sources.append(
+                {
+                    "type": ev.source_type,
+                    "evidence_id": ev.evidence_id,
+                    "label": ev.source_label + (f" [SDK {ev.sdk_version}]" if ev.sdk_version and ev.sdk_version not in ev.source_label else ""),
+                    "sdk_version": ev.sdk_version or None,
+                    "score": round(ev.score, 4),
+                    "verified": ev.verified,
+                }
+            )
+        kb_rag_text = (
+            "REFERENSI KNOWLEDGE BASE & SDK TERVERIFIKASI (hasil belajar lokal & GitHub Actions — gunakan bila relevan):\n\n"
+            + "\n\n".join(kb_rag_blocks)
+            if kb_rag_blocks
+            else ""
+        )
+
         use_legacy_llm_branch = norm_mode in ("hybrid_llm", "external_llm", "compare")
         provider = from_scratch_provider if use_legacy_llm_branch else brain_registry.get_active_provider()
         merged_vars = {**analysis.extracted_vars, **(extra_vars or {})}
@@ -269,6 +307,8 @@ class ChatOrchestrator:
                     "verification": brain_ans.verification,
                     "version_info": {"installed_sdk_version": detected_sdk_version, "compatible": True},
                     "_provider_mode": brain_ans.provider_mode,
+                    "_kb_rag": kb_rag_text,
+                    "_kb_rag_sources": kb_rag_sources,
                     "analysis": {
                         "language": analysis.language,
                         "language_confidence": analysis.language_confidence,
@@ -326,6 +366,8 @@ class ChatOrchestrator:
                 "verification": brain_ans.verification,
                 "version_info": version_info,
                 "_provider_mode": brain_ans.provider_mode,
+                "_kb_rag": kb_rag_text,
+                "_kb_rag_sources": kb_rag_sources,
                 "analysis": {
                     "language": analysis.language,
                     "language_confidence": analysis.language_confidence,

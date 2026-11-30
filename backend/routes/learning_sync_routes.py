@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from flask import Blueprint, jsonify, request
 
+from learning.dataset_exporter import export_finetune_dataset
 from learning.url_learner import learn_from_url
 from routes import get_ula
 
@@ -113,6 +115,28 @@ def export_active_learning_endpoint() -> Any:
     limit = min(max(int(payload.get("limit", 20)), 1), 50)
     res = ula["active_learner"].export_active_topics(limit=limit)
     return jsonify({"status": "ok" if res.get("ok") else "error", **res}), (200 if res.get("ok") else 500)
+
+
+@learning_sync_bp.post("/learning/export-dataset")
+def export_finetune_dataset_endpoint() -> Any:
+    """Mengekspor seluruh KB terverifikasi (+ shard bahasa) ke dataset JSONL siap LoRA/GGUF + Ollama Modelfile."""
+    ula = get_ula()
+    payload = request.get_json(silent=True) or {}
+    fmt = str(payload.get("format") or "chatml").strip().lower()
+    raw_langs = payload.get("languages")
+    langs = [str(x).strip().lower() for x in raw_langs] if isinstance(raw_langs, list) else None
+    verified_only = bool(payload.get("verified_only", True))
+    out_dir = Path(ula["db"].db_path).parent / "finetune"
+    res = export_finetune_dataset(
+        kb=ula["kb"],
+        templates=ula["templates"],
+        output_path=out_dir / f"ula_{fmt}.jsonl",
+        fmt=fmt,
+        verified_only=verified_only,
+        languages=langs,
+        write_modelfile=True,
+    )
+    return jsonify({"status": "ok" if res.get("ok") else "error", **res}), (200 if res.get("ok") else 400)
 
 
 @learning_sync_bp.post("/sync")

@@ -9,15 +9,18 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from learning.ci_continuous_learn import run_continuous_learning_cycle
+from learning.dataset_exporter import export_finetune_dataset
 from learning.multi_source_harvester import MultiSourceKnowledgeHarvester
 from learning.teacher_synthesizer import VerifiedTeacherSynthesizer, is_valid_coding_curriculum_topic
 from learning.web_harvester import OpenSourceKnowledgeHarvester
+from server import create_app
 
 
 def _build_mock_multi_source_callbacks():
@@ -265,21 +268,51 @@ class VerifiedTeacherSynthesizerTests(unittest.TestCase):
             self.assertIn("models.github.ai/inference/chat/completions", url)
             self.assertTrue(headers.get("Authorization", "").startswith("Bearer "))
             call_idx["n"] += 1
-            if call_idx["n"] == 1:
-                # Topik 1: kode Python VALID -> harus LULUS CodeVerifier & RegressionGate!
-                payload_obj = {
-                    "answer": "Gunakan `asyncio.gather()` di Python untuk menjalankan banyak coroutine I/O secara konkuren dalam satu event loop tanpa memblokir thread utama.",
-                    "code_snippet": "import asyncio\n\nasync def fetch_item(i: int) -> int:\n    await asyncio.sleep(0.01)\n    return i * 2\n\nasync def run_all() -> list[int]:\n    return await asyncio.gather(fetch_item(1), fetch_item(2))\n",
-                    "keywords": ["python", "asyncio", "gather", "concurrency"],
-                    "question_examples": ["cara pakai asyncio.gather di python", "menjalankan coroutine paralel python"],
-                }
-            else:
+            if call_idx["n"] == 2:
                 # Topik 2: kode Python RUSAK sintaks -> WAJIB ditolak CodeVerifier!
                 payload_obj = {
                     "answer": "Gunakan functools.lru_cache untuk memoization fungsi murni di Python sehingga pemanggilan berulang lebih cepat.",
                     "code_snippet": "def broken_syntax(:\n    return ???\n",
                     "keywords": ["python", "lru_cache", "cache"],
                     "question_examples": ["contoh lru_cache python"],
+                }
+            else:
+                # Topik valid yang benar-benar berbeda -> harus LULUS Dedupe, CodeVerifier & RegressionGate!
+                idx_n = call_idx["n"]
+                distinct_mock = {
+                    1: (
+                        "Gunakan `asyncio.gather()` di Python untuk menjalankan banyak coroutine I/O secara konkuren tanpa memblokir thread utama.",
+                        "import asyncio\n\nasync def fetch_item(i: int) -> int:\n    await asyncio.sleep(0.01)\n    return i * 2\n",
+                        ["python", "asyncio", "gather"],
+                        ["cara pakai asyncio.gather di python"],
+                    ),
+                    3: (
+                        "Flutter unggul untuk single codebase UI identik di Android & iOS via Impeller, sedangkan KMP unggul saat ingin berbagi logika bisnis dengan UI native SwiftUI.",
+                        "",
+                        ["flutter", "kmp", "comparison"],
+                        ["perbandingan flutter vs kotlin multiplatform kmp"],
+                    ),
+                    4: (
+                        "Gunakan B-Tree Index pada kolom yang sering difilter WHERE/JOIN di PostgreSQL dan verifikasi rencana kueri memakai EXPLAIN ANALYZE.",
+                        "",
+                        ["postgresql", "index", "sql"],
+                        ["optimasi query postgresql dengan btree index"],
+                    ),
+                }
+                ans_m, code_m, kws_m, qs_m = distinct_mock.get(
+                    idx_n,
+                    (
+                        f"Panduan teknis independen #{idx_n} mengenai desain perangkat lunak modern.",
+                        "",
+                        ["architecture", f"topic{idx_n}"],
+                        [f"arsitektur perangkat lunak modern bagian {idx_n}"],
+                    ),
+                )
+                payload_obj = {
+                    "answer": ans_m,
+                    "code_snippet": code_m,
+                    "keywords": kws_m,
+                    "question_examples": qs_m,
                 }
             return {"choices": [{"message": {"content": json.dumps(payload_obj)}}]}
 
@@ -306,12 +339,111 @@ class VerifiedTeacherSynthesizerTests(unittest.TestCase):
             dry_run=False,
         )
         self.assertTrue(rep["ok"])
-        self.assertEqual(rep["teacher_synthesized_count"], 2)
-        self.assertEqual(rep["promoted_count"], 1)
+        self.assertEqual(rep["teacher_synthesized_count"], 4)
+        self.assertEqual(rep["promoted_count"], 3)
         self.assertEqual(len(rep["rejected_code"]), 1)
         self.assertTrue(rep["teacher_provider"].startswith("github_models:"))
         self.assertEqual(rep["regression_metrics"].get("hallucination_rate"), 0.0)
         self.assertEqual(rep["regression_metrics"].get("precision_at_1"), 1.0)
+
+    def test_07_rag_bridge_passes_github_kb_to_ollama_even_on_abstain(self) -> None:
+        """Pada pertanyaan coding random di mode Auto AI, bukti KB hasil GitHub tetap dikirim ke Ollama walau Classic abstain."""
+        app = create_app(
+            kb_path=self.tmp / "knowledge_base.json",
+            db_path=self.tmp / "data" / "index.db",
+            templates_dir=BACKEND_DIR / "templates",
+        )
+        client = app.test_client()
+        ula = app.extensions["ula"]
+
+        # Pertanyaan random kombinasi (ada kata kunci 'huma' & 'go' tapi ditambah konsep fiktif/unik -> Classic abstain)
+        random_q = "buatkan REST API login dengan huma di go pakai middleware audit ZyloxTrace99"
+
+        # 1. Pastikan mode classic memang abstain & tidak membocorkan key internal `_kb_rag`
+        res_classic = client.post(
+            "/chat",
+            json={"message": random_q, "engine_mode": "classic", "online_docs_enabled": False},
+        ).get_json()
+        self.assertTrue(res_classic["abstained"])
+        self.assertNotIn("_kb_rag", res_classic)
+        self.assertNotIn("_kb_rag_sources", res_classic)
+
+        # 2. Mode Auto AI -> eskalasi ke Ollama & menerima konteks RAG KB (`huma` dari shard `go.jsonl`)
+        captured_rag: dict[str, str] = {}
+
+        def fake_generate(**kwargs: Any) -> dict[str, Any]:
+            captured_rag["rag"] = str(kwargs.get("rag_context") or "")
+            return {
+                "ok": True,
+                "available": True,
+                "model": "qwen2.5-coder:3b",
+                "latency_ms": 350,
+                "answer": "Berikut contoh REST API Huma di Go dengan middleware audit kustom.",
+                "code": "package main\nfunc main() {}\n",
+                "code_language": "go",
+            }
+
+        with (
+            patch.object(ula["ollama_client"], "resolve_model_for_request", return_value=("qwen2.5-coder:3b", False)),
+            patch.object(ula["ollama_client"], "generate", side_effect=fake_generate),
+        ):
+            res_auto = client.post(
+                "/chat",
+                json={
+                    "message": random_q,
+                    "engine_mode": "auto",
+                    "online_docs_enabled": False,
+                    "ollama_model": "qwen2.5-coder:3b",
+                },
+            ).get_json()
+
+        self.assertFalse(res_auto["abstained"])
+        self.assertEqual(res_auto["flags"]["engine_used"], "auto_ollama")
+        self.assertIn("REFERENSI KNOWLEDGE BASE & SDK TERVERIFIKASI", captured_rag["rag"])
+        self.assertIn("huma", captured_rag["rag"].lower())
+        self.assertNotIn("_kb_rag", res_auto)
+        self.assertTrue(any("huma" in str(s.get("evidence_id") or "").lower() for s in res_auto["sources"]))
+
+    def test_08_finetune_dataset_exporter_chatml_alpaca_and_endpoint(self) -> None:
+        """Dataset exporter menghasilkan JSONL ChatML & Alpaca valid + Modelfile via fungsi & POST /learning/export-dataset."""
+        app = create_app(
+            kb_path=self.tmp / "knowledge_base.json",
+            db_path=self.tmp / "data" / "index.db",
+            templates_dir=BACKEND_DIR / "templates",
+        )
+        client = app.test_client()
+        ula = app.extensions["ula"]
+
+        # 1. Export ChatML lewat API endpoint
+        r_api = client.post("/learning/export-dataset", json={"format": "chatml"})
+        self.assertEqual(r_api.status_code, 200)
+        body = r_api.get_json()
+        self.assertEqual(body["status"], "ok")
+        self.assertGreaterEqual(body["entries_exported"], 40)
+        self.assertGreaterEqual(body["samples_count"], 80)
+        out_file = Path(body["output_path"])
+        mf_file = Path(body["modelfile_path"])
+        self.assertTrue(out_file.exists())
+        self.assertTrue(mf_file.exists())
+        self.assertIn("FROM ", mf_file.read_text(encoding="utf-8"))
+
+        first_line = json.loads(out_file.read_text(encoding="utf-8").splitlines()[0])
+        self.assertEqual([m["role"] for m in first_line["messages"]], ["system", "user", "assistant"])
+
+        # 2. Export Alpaca terfilter bahasa `go`
+        alp = export_finetune_dataset(
+            kb=ula["kb"],
+            templates=ula["templates"],
+            output_path=self.tmp / "go_alpaca.jsonl",
+            fmt="alpaca",
+            languages=["go"],
+            write_modelfile=False,
+        )
+        self.assertTrue(alp["ok"])
+        self.assertEqual(alp["languages_covered"], ["go"])
+        alp_row = json.loads(Path(alp["output_path"]).read_text(encoding="utf-8").splitlines()[0])
+        self.assertIn("instruction", alp_row)
+        self.assertIn("output", alp_row)
 
 
 if __name__ == "__main__":

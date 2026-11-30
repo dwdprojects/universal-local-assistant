@@ -139,7 +139,7 @@ class MultiSourceKnowledgeHarvester:
             return []
         if languages:
             tags_cfg = [t for t in tags_cfg if str(t.get("language") or "").lower() in languages]
-        selected = self._rotate_slice(tags_cfg, 2)
+        selected = self._rotate_slice(tags_cfg, 3)
         limits = self.config.get("limits") or {}
         max_ans = int(limits.get("max_answer_chars", 950))
         max_code = int(limits.get("max_code_chars", 1800))
@@ -233,7 +233,7 @@ class MultiSourceKnowledgeHarvester:
             return []
         if languages:
             topics = [t for t in topics if str(t.get("language") or "javascript").lower() in languages]
-        selected = self._rotate_slice(topics, 2)
+        selected = self._rotate_slice(topics, 3)
         max_ans = int((self.config.get("limits") or {}).get("max_answer_chars", 950))
 
         candidates: list[dict[str, Any]] = []
@@ -289,7 +289,7 @@ class MultiSourceKnowledgeHarvester:
         cmds = list(ms.get("tldr_commands") or [])
         if not cmds:
             return []
-        selected = self._rotate_slice(cmds, 2)
+        selected = self._rotate_slice(cmds, 3)
         max_ans = int((self.config.get("limits") or {}).get("max_answer_chars", 950))
 
         candidates: list[dict[str, Any]] = []
@@ -357,7 +357,7 @@ class MultiSourceKnowledgeHarvester:
         # 1. OWASP Cheat Sheet Series (CC-BY-SA 4.0)
         sheets = list(ms.get("owasp_cheatsheets") or [])
         if sheets and (not languages or "general" in languages):
-            for sh in self._rotate_slice(sheets, 1):
+            for sh in self._rotate_slice(sheets, 2):
                 slug = str(sh.get("file") or "").strip()
                 title = str(sh.get("title") or slug).strip()
                 lang = str(sh.get("language") or "general").strip().lower()
@@ -412,7 +412,7 @@ class MultiSourceKnowledgeHarvester:
         if wiki_items:
             if languages:
                 wiki_items = [w for w in wiki_items if str(w.get("language") or "general").lower() in languages or "general" in languages]
-            for wk in self._rotate_slice(wiki_items, 2):
+            for wk in self._rotate_slice(wiki_items, 3):
                 en_title = str(wk.get("en_title") or "").strip()
                 id_title = str(wk.get("id_title") or "").strip()
                 topic_lbl = str(wk.get("label") or en_title or id_title).strip()

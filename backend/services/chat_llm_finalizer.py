@@ -207,6 +207,8 @@ def finalize_and_record(
     hybrid_should_call_llm = (
         norm_mode == "hybrid_llm" and resp_intent not in _HYBRID_INSTANT_LOCAL_INTENTS
     )
+    kb_rag_text = str(resp_dict.pop("_kb_rag", "") or "").strip()
+    kb_rag_sources = list(resp_dict.pop("_kb_rag_sources", []) or [])
 
     if norm_mode in ("external_llm", "compare") or hybrid_should_call_llm or auto_should_call_llm:
         rag_parts: list[str] = []
@@ -263,6 +265,10 @@ def finalize_and_record(
             has_direct_facts = True
         elif online_md:
             rag_parts.append(f"Ringkasan Referensi Web:\n{online_md[:600]}")
+        if kb_rag_text:
+            kb_rag_cap = 2200 if not is_cpu_tier else 1150
+            rag_parts.append(kb_rag_text[:kb_rag_cap])
+            has_direct_facts = True
         elif not has_direct_facts and resp_dict.get("answer") and not resp_dict.get("needs_clarification"):
             rag_parts.append(f"Referensi KB/SDK Lokal:\n{resp_dict['answer'][:600]}")
 
@@ -536,6 +542,12 @@ def finalize_and_record(
                         "score": 1.0,
                     },
                 )
+                if kb_rag_sources:
+                    existing_ev_ids = {s.get("evidence_id") for s in resp_dict["sources"] if s.get("evidence_id")}
+                    for ks in kb_rag_sources[:3]:
+                        if ks.get("evidence_id") and ks["evidence_id"] not in existing_ev_ids:
+                            resp_dict["sources"].append(ks)
+                            existing_ev_ids.add(ks["evidence_id"])
             else:
                 engine_used = "classic_fallback"
                 mode_note_lbl = (

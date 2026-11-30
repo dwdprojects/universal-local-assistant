@@ -157,13 +157,13 @@ def run_continuous_learning_cycle(
                 active_topics_path=hv.active_topics_path,
                 existing_ids=existing_ids,
                 rotation_seed=hv.rotation_seed,
-                max_topics=2,
+                max_topics=4,
                 languages=lang_filter_set,
             )
             teacher_synthesized_count = len(synth_items)
             # Hanya perkaya kandidat yang belum duplikat agar hemat token & kuota API
             fresh_cands = [c for c in raw_candidates if not _is_duplicate_of_existing(c, existing)]
-            enriched_fresh, teacher_enriched_count = ts.enrich_harvested_candidates(fresh_cands, max_enrich=4)
+            enriched_fresh, teacher_enriched_count = ts.enrich_harvested_candidates(fresh_cands, max_enrich=6)
             # Gabungkan: hasil sintesis kurikulum/active-learning + kandidat segar terperkaya
             raw_candidates = synth_items + enriched_fresh
             if ts.last_provider_used:
@@ -304,7 +304,7 @@ def run_continuous_learning_cycle(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Continuous Knowledge Learning Runner (GitHub Actions / CLI)")
-    parser.add_argument("--max-entries", type=int, default=12, help="Maksimal entri baru per siklus")
+    parser.add_argument("--max-entries", type=int, default=25, help="Maksimal entri baru per siklus (1-40)")
     parser.add_argument("--languages", type=str, default="", help="Filter bahasa dipisah koma (mis. dart,python,javascript)")
     parser.add_argument("--enable-teacher", action="store_true", help="Aktifkan Verified AI Teacher Synthesizer (GitHub Models / Gemini API)")
     parser.add_argument("--dry-run", action="store_true", help="Uji tanpa menulis ke knowledge_base.json")
@@ -313,7 +313,7 @@ def main() -> int:
     langs = [x.strip().lower() for x in args.languages.split(",") if x.strip()] or None
     result = run_continuous_learning_cycle(
         languages=langs,
-        max_new_entries=max(1, min(args.max_entries, 30)),
+        max_new_entries=max(1, min(args.max_entries, 40)),
         enable_teacher=bool(args.enable_teacher),
         dry_run=args.dry_run,
     )

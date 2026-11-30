@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       max_entries:
-        description: 'Maksimal entri pengetahuan baru per siklus (1-30)'
+        description: 'Maksimal entri pengetahuan baru per siklus (1-40)'
         required: false
-        default: '15'
+        default: '25'
       languages:
         description: 'Filter bahasa dipisah koma (kosongkan untuk semua bahasa)'
         required: false
@@ -68,7 +68,7 @@ jobs:
           ULA_TEACHER_API_KEY: ${{ secrets.ULA_TEACHER_API_KEY }}
           ULA_TEACHER_MODEL: ${{ vars.ULA_TEACHER_MODEL }}
         run: |
-          MAX_ENTRIES="${{ github.event.inputs.max_entries || '15' }}"
+          MAX_ENTRIES="${{ github.event.inputs.max_entries || '25' }}"
           LANG_FILTER="${{ github.event.inputs.languages || '' }}"
           TEACHER_FLAG="--enable-teacher"
           if [ "${{ github.event.inputs.enable_teacher }}" = "false" ]; then

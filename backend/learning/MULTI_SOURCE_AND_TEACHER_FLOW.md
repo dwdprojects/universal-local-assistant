@@ -36,3 +36,11 @@ Dokumen ini menjelaskan bagaimana siklus belajar mandiri di GitHub Actions ([con
 - **Anti Prompt-Injection**: konten mengandung instruksi jailbreak atau `rm -rf /` langsung ditolak di level harvester maupun teacher.
 - **Isolasi `from_scratch` Lokal**: karena `teacher_synthesizer.py` hanya memakai `urllib.request`, tidak ada modul `openai`/`google.genai`/`torch` yang pernah dimuat ke memori runtime.
 
+## 5. RAG Bridge ke Ollama & Export Dataset LoRA/GGUF
+- **RAG Bridge pada Pertanyaan Random** ([chat_orchestrator.py](file:///home/dwddiki/Documents/Programming/Python/DWD%20AI/universal-local-assistant/backend/services/chat_orchestrator.py), [chat_llm_finalizer.py](file:///home/dwddiki/Documents/Programming/Python/DWD%20AI/universal-local-assistant/backend/services/chat_llm_finalizer.py)): saat `Classic` abstain pada pertanyaan coding bebas/random, top-3 bukti relevan (`score >= 0.14`, termasuk kode terverifikasi) dari `knowledge/*.jsonl` tetap diteruskan ke Ollama sebagai konteks RAG (`_kb_rag`) dan sitasi sumbernya dicantumkan pada respons `Auto AI`.
+- **Kapasitas Belajar Online**: batas default siklus CI ditingkatkan menjadi **25 entri per siklus** (~100 entri terverifikasi/hari, maksimal 40 via dispatch) dengan cakupan lebih luas untuk StackOverflow, MDN, tldr-pages, OWASP, Wikipedia, dan Teacher Synthesizer (`max_topics=4`, `max_enrich=6`).
+- **Export Dataset LoRA/GGUF** ([dataset_exporter.py](file:///home/dwddiki/Documents/Programming/Python/DWD%20AI/universal-local-assistant/backend/learning/dataset_exporter.py), `POST /learning/export-dataset`):
+  - CLI: `python backend/learning/dataset_exporter.py --format chatml` (atau `--format alpaca`)
+  - Menghasilkan file `.jsonl` siap pakai untuk Unsloth/TRL LoRA fine-tuning (Google Colab / Kaggle GPU gratis) beserta `Modelfile.universal-coder` untuk perintah `ollama create universal-coder -f Modelfile.universal-coder`.
+
+
