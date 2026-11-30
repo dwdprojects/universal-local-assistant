@@ -451,6 +451,126 @@ class UniversalLearningAndKMPTests(unittest.TestCase):
         cleaned_fence = _clean_truncated_markdown("Contoh:\n```dart\nvoid main() {\n  print('hi');")
         self.assertTrue(cleaned_fence.endswith("```"))
 
+    def test_11_classic_local_code_diagnostics_and_offline_autofix(self) -> None:
+        """Kasus persis screenshot user: 'kenapa di @generated_dart.dart banyak duplikat' & 'kenapa begini'
+        dijawab diagnosis bernomor baris pasti + 'hapus duplikat' langsung auto-fix 100% offline di Classic."""
+        ws_dir = self.tmp / "ws_diag"
+        ws_dir.mkdir(parents=True, exist_ok=True)
+        dart_path = ws_dir / "generated_dart.dart"
+        broken_dart = "\n".join(
+            [
+                "import 'package:flutter/material.dart';",
+                "",
+                "class LoginView extends StatelessWidget {",
+                "  const LoginView({super.key});",
+                "  @override",
+                "  Widget build(BuildContext context) => const SizedBox();",
+                "}",
+                "",
+                "import 'dart:convert';",
+                "import 'dart:io';",
+                "",
+                "Future<Map<String, dynamic>> readJsonFile({",
+                "  String filePath = 'config.json',",
+                "}) async {",
+                "  final file = File(filePath);",
+                "  return {};",
+                "}",
+                "",
+                "import 'dart:convert';",
+                "import 'dart:io';",
+                "",
+                "Future<Map<String, dynamic>> readJsonFile({",
+                "  String filePath = 'config.json',",
+                "}) async {",
+                "  final file = File(filePath);",
+                "  return {};",
+                "}",
+                "",
+            ]
+        )
+        dart_path.write_text(broken_dart, encoding="utf-8")
+
+        snippet_lines = broken_dart.splitlines()[8:]
+        sn_payload = [
+            {
+                "id": "generated_dart.dart:9-27",
+                "fileName": "generated_dart.dart",
+                "filePath": str(dart_path),
+                "startLine": 9,
+                "endLine": 27,
+                "languageId": "dart",
+                "content": "\n".join(snippet_lines),
+            }
+        ]
+        ide_diags = [
+            {
+                "fileName": "generated_dart.dart",
+                "filePath": str(dart_path),
+                "line": 9,
+                "severity": "error",
+                "message": "Directives must appear before any declarations.",
+                "source": "dart",
+            }
+        ]
+
+        # 1. 'kenapa di @generated_dart.dart banyak duplikat' -> diagnosis nyata, BUKAN 'Menjalankan operasi asynchronous'
+        for prompt in ("kenapa di @generated_dart.dart banyak duplikat", "kenapa begini"):
+            r = self.client.post(
+                "/chat",
+                json={
+                    "message": prompt,
+                    "engine_mode": "classic",
+                    "online_docs_enabled": False,
+                    "context": {
+                        "workspacePath": str(ws_dir),
+                        "fileName": "generated_dart.dart",
+                        "filePath": str(dart_path),
+                        "languageId": "dart",
+                        "selectedSnippets": sn_payload,
+                        "diagnostics": ide_diags,
+                    },
+                },
+            )
+            self.assertEqual(r.status_code, 200)
+            body = r.get_json()
+            self.assertFalse(body["abstained"])
+            self.assertEqual(body["analysis"]["intent"], "diagnose_code")
+            self.assertIn("readJsonFile", body["answer"])
+            self.assertIn("2 kali", body["answer"])
+            self.assertIn("posisi salah", body["answer"])
+            self.assertIn("Directives must appear before any declarations", body["answer"])
+            self.assertNotIn("Menjalankan operasi **asynchronous**", body["answer"])
+            self.assertIsNone(body.get("proposed_change"))
+
+        # 2. 'hapus duplikat' di Classic Local -> auto-fix 100% offline dengan Diff + hoist import ke atas file!
+        r_fix = self.client.post(
+            "/chat",
+            json={
+                "message": "hapus duplikat",
+                "engine_mode": "classic",
+                "online_docs_enabled": False,
+                "context": {
+                    "workspacePath": str(ws_dir),
+                    "fileName": "generated_dart.dart",
+                    "filePath": str(dart_path),
+                    "languageId": "dart",
+                    "selectedSnippets": sn_payload,
+                },
+            },
+        )
+        self.assertEqual(r_fix.status_code, 200)
+        fix_body = r_fix.get_json()
+        self.assertEqual(fix_body["analysis"]["intent"], "autofix_code")
+        self.assertIsNotNone(fix_body.get("proposed_change"))
+        fixed_code = fix_body["code"]
+        self.assertEqual(fixed_code.count("readJsonFile"), 1)
+        self.assertEqual(fixed_code.count("import 'dart:convert';"), 1)
+        self.assertEqual(fixed_code.count("import 'dart:io';"), 1)
+        # Semua import harus berada di atas `class LoginView`
+        self.assertLess(fixed_code.index("import 'dart:convert';"), fixed_code.index("class LoginView"))
+        self.assertLess(fixed_code.index("import 'dart:io';"), fixed_code.index("class LoginView"))
+
 
 if __name__ == "__main__":
     unittest.main()

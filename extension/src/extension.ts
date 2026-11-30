@@ -70,12 +70,37 @@ export function activate(context: vscode.ExtensionContext): void {
         ? editor.document.getText(editor.selection).slice(0, 1500)
         : undefined;
 
+    const diagnostics: NonNullable<EditorContext['diagnostics']> = [];
+    if (editor && editor.document.uri.scheme === 'file') {
+      const rawDiags = vscode.languages.getDiagnostics(editor.document.uri);
+      for (const d of rawDiags) {
+        if (
+          d.severity !== vscode.DiagnosticSeverity.Error &&
+          d.severity !== vscode.DiagnosticSeverity.Warning
+        ) {
+          continue;
+        }
+        diagnostics.push({
+          fileName: path.basename(editor.document.fileName),
+          filePath: editor.document.uri.fsPath,
+          line: d.range.start.line + 1,
+          severity: d.severity === vscode.DiagnosticSeverity.Error ? 'error' : 'warning',
+          message: d.message.slice(0, 240),
+          source: d.source || undefined,
+        });
+        if (diagnostics.length >= 15) {
+          break;
+        }
+      }
+    }
+
     return {
       languageId: editor?.document.languageId,
       fileName: editor ? path.basename(editor.document.fileName) : undefined,
       filePath: editor?.document.uri.fsPath,
       workspacePath: wsFolder?.uri.fsPath,
       selectedText,
+      diagnostics: diagnostics.length > 0 ? diagnostics : undefined,
     };
   };
 

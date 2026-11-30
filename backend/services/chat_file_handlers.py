@@ -7,6 +7,13 @@ from pathlib import Path
 from typing import Any
 
 from file_inspector import analyze_selected_snippets, answer_file_question
+from services.code_diagnostics import (
+    audit_code_issues,
+    build_local_code_diagnostic_or_fix,
+    format_audit_markdown,
+    is_cleanup_fix_request,
+    is_diagnostic_question,
+)
 from services.html_transformer import transform_attached_html
 from services.proposal_builder import build_proposed_change
 from snippet_editor import (
@@ -85,6 +92,99 @@ def try_handle_file_snippet_error_media(
                         "intent": "edit_selection",
                         "intent_confidence": 0.99,
                         "topic": "code_edit",
+                        "extracted_vars": analysis.extracted_vars,
+                        "best_score": 1.0,
+                    },
+                },
+                None,
+            )
+
+        # 1b. Auditor & Auto-Fixer Lokal Deterministik (duplikat fungsi/class, salah posisi import, error VS Code)
+        ide_diags = context.get("diagnostics") if isinstance(context.get("diagnostics"), list) else None
+        diag_res = build_local_code_diagnostic_or_fix(
+            message,
+            selected_snippets=selected_snippets,
+            attached_files=attached_files,
+            ide_diagnostics=ide_diags,
+        )
+        if diag_res is not None and diag_res["mode"] == "autofix":
+            fix_lang = diag_res["language"]
+            code_check = code_verifier.verify(diag_res["code"], fix_lang)
+            ver_status = "unverified" if code_check.status == "failed" else "verified"
+            return (
+                {
+                    "status": "ok",
+                    "needs_clarification": False,
+                    "abstained": False,
+                    "can_learn": False,
+                    "verified_status": ver_status,
+                    "confidence": 0.99,
+                    "answer": diag_res["answer"],
+                    "code": diag_res["code"],
+                    "code_language": fix_lang,
+                    "verification": {"code": code_check.to_dict()},
+                    "proposed_change": {
+                        "suggested_file_name": diag_res["file_name"],
+                        "explicit_target_file": diag_res["file_path"] or None,
+                        "action_hint": "modify",
+                        "replace_full": bool(diag_res["replace_full"]),
+                        "language": fix_lang,
+                        "active_file_path": diag_res["file_path"] or None,
+                    },
+                    "sources": [
+                        {
+                            "type": "code_diagnostics",
+                            "label": f"Sumber: Local Code Auto-Fixer ({diag_res['ref_label']})",
+                            "sdk_version": None,
+                            "score": 1.0,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": fix_lang,
+                        "language_confidence": 0.99,
+                        "language_source": "selected_snippet",
+                        "intent": "autofix_code",
+                        "intent_confidence": 0.99,
+                        "topic": "code_autofix",
+                        "extracted_vars": analysis.extracted_vars,
+                        "best_score": 1.0,
+                    },
+                },
+                None,
+            )
+        if diag_res is not None and diag_res["mode"] == "diagnose":
+            diag_lang = diag_res["language"]
+            return (
+                {
+                    "status": "ok",
+                    "needs_clarification": False,
+                    "abstained": False,
+                    "can_learn": False,
+                    "verified_status": "verified",
+                    "confidence": 0.99,
+                    "answer": diag_res["answer"],
+                    "code": "",
+                    "code_language": diag_lang,
+                    "proposed_change": None,
+                    "sources": [
+                        {
+                            "type": "code_diagnostics",
+                            "label": f"Sumber: Local Static & IDE Diagnostics ({diag_res['ref_label']})",
+                            "sdk_version": None,
+                            "score": 1.0,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": diag_lang,
+                        "language_confidence": 0.99,
+                        "language_source": "selected_snippet",
+                        "intent": "diagnose_code",
+                        "intent_confidence": 0.99,
+                        "topic": "code_diagnostics",
                         "extracted_vars": analysis.extracted_vars,
                         "best_score": 1.0,
                     },
@@ -201,9 +301,27 @@ def try_handle_file_snippet_error_media(
             sel_lang = sel_analysis["language"]
             refs_lbl = ", ".join(sel_analysis["refs"])
             combined_ans = sel_analysis["answer"]
+            # Jika user bertanya "kenapa begini" tapi tidak ditemukan bug statis, awali dengan konfirmasi bersih
+            if diag_res is not None and diag_res["mode"] == "diagnose_clean":
+                combined_ans = f"{diag_res['answer']}\n\n{combined_ans}"
+            else:
+                # Bahkan saat sekadar minta penjelasan, tetap sorot masalah nyata bila ada duplikat / salah posisi import!
+                first_sn = selected_snippets[0]
+                sn_audit = audit_code_issues(
+                    str(first_sn.get("content") or ""),
+                    sel_lang,
+                    start_line=int(first_sn.get("startLine") or 1),
+                    file_name=str(first_sn.get("fileName") or ""),
+                    file_path=str(first_sn.get("filePath") or ""),
+                    ide_diagnostics=ide_diags,
+                )
+                if sn_audit["has_issues"]:
+                    audit_md = format_audit_markdown(sn_audit, refs_lbl, include_fix_hint=True)
+                    if audit_md:
+                        combined_ans = f"{audit_md}\n\n---\n\n{combined_ans}"
             fix_code = ""
             if sel_err is not None:
-                combined_ans = f"{sel_analysis['answer']}\n\n---\n\n{sel_err['answer']}"
+                combined_ans = f"{combined_ans}\n\n---\n\n{sel_err['answer']}"
                 fix_code = sel_err["fix_code"]
             return (
                 {
@@ -396,12 +514,20 @@ def try_handle_file_snippet_error_media(
             None,
         )
 
-    # 5. Muat file aktif jika user bertanya tentang "file ini" / meminta edit langsung
+    # 5. Muat file aktif jika user bertanya tentang "file ini" / meminta edit langsung / diagnosis duplikat/error
     if (
         not primary_attached
         and context.get("filePath")
         and (
             is_edit_selection_request(message)
+            or is_cleanup_fix_request(message)
+            or (
+                is_diagnostic_question(message)
+                and re.search(
+                    r"\b(file\s+ini|kode\s+ini|codingan\s+ini|duplikat|dobel|merah|error|eror|begini|gini|import)\b",
+                    msg_l,
+                )
+            )
             or re.search(
                 r"\b(file\s+ini|kode\s+ini|codingan\s+ini|berapa\s+(?:line|baris)|jumlah\s+(?:line|baris)|line\s+code|baris\s+kode|baris\s+\d+|line\s+\d+)\b",
                 msg_l,
@@ -419,6 +545,100 @@ def try_handle_file_snippet_error_media(
                 "content": safe_read["content"],
             }
             ctx["primary_attached"] = primary_attached
+
+    # 5b. Auditor & Auto-Fixer untuk file `@terlampir` / file aktif (meski user tidak blok Ctrl+L)
+    if primary_attached and isinstance(primary_attached.get("content"), str):
+        file_ide_diags = context.get("diagnostics") if isinstance(context.get("diagnostics"), list) else None
+        file_diag = build_local_code_diagnostic_or_fix(
+            message,
+            selected_snippets=[],
+            attached_files=[primary_attached],
+            ide_diagnostics=file_ide_diags,
+        )
+        if file_diag is not None and file_diag["mode"] == "autofix":
+            fix_lang = file_diag["language"]
+            code_check = code_verifier.verify(file_diag["code"], fix_lang)
+            ver_status = "unverified" if code_check.status == "failed" else "verified"
+            return (
+                {
+                    "status": "ok",
+                    "needs_clarification": False,
+                    "abstained": False,
+                    "can_learn": False,
+                    "verified_status": ver_status,
+                    "confidence": 0.99,
+                    "answer": file_diag["answer"],
+                    "code": file_diag["code"],
+                    "code_language": fix_lang,
+                    "verification": {"code": code_check.to_dict()},
+                    "proposed_change": {
+                        "suggested_file_name": file_diag["file_name"],
+                        "explicit_target_file": file_diag["file_path"] or None,
+                        "action_hint": "modify",
+                        "replace_full": True,
+                        "language": fix_lang,
+                        "active_file_path": file_diag["file_path"] or None,
+                    },
+                    "sources": [
+                        {
+                            "type": "code_diagnostics",
+                            "label": f"Sumber: Local Code Auto-Fixer ({file_diag['ref_label']})",
+                            "sdk_version": None,
+                            "score": 1.0,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": fix_lang,
+                        "language_confidence": 0.99,
+                        "language_source": "attached_file",
+                        "intent": "autofix_code",
+                        "intent_confidence": 0.99,
+                        "topic": "code_autofix",
+                        "extracted_vars": analysis.extracted_vars,
+                        "best_score": 1.0,
+                    },
+                },
+                None,
+            )
+        if file_diag is not None and file_diag["mode"] == "diagnose":
+            diag_lang = file_diag["language"]
+            return (
+                {
+                    "status": "ok",
+                    "needs_clarification": False,
+                    "abstained": False,
+                    "can_learn": False,
+                    "verified_status": "verified",
+                    "confidence": 0.99,
+                    "answer": file_diag["answer"],
+                    "code": "",
+                    "code_language": diag_lang,
+                    "proposed_change": None,
+                    "sources": [
+                        {
+                            "type": "code_diagnostics",
+                            "label": f"Sumber: Local Static & IDE Diagnostics ({file_diag['ref_label']})",
+                            "sdk_version": None,
+                            "score": 1.0,
+                        }
+                    ],
+                    "deprecated_warnings": [],
+                    "version_info": {"installed_sdk_version": None, "compatible": True},
+                    "analysis": {
+                        "language": diag_lang,
+                        "language_confidence": 0.99,
+                        "language_source": "attached_file",
+                        "intent": "diagnose_code",
+                        "intent_confidence": 0.99,
+                        "topic": "code_diagnostics",
+                        "extracted_vars": analysis.extracted_vars,
+                        "best_score": 1.0,
+                    },
+                },
+                None,
+            )
 
     # 6. Inspeksi file lokal deterministik
     if primary_attached and isinstance(primary_attached.get("content"), str):

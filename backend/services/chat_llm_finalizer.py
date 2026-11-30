@@ -20,20 +20,22 @@ _AUTO_FAST_INTENTS = frozenset(
         "local_math", "local_utility", "casual_chat", "os_navigation", "system_info",
         "create_files", "create_structure", "browser_recordings", "inspect_file",
         "browser_audit", "local_pc_index", "local_file_not_found", "edit_selection",
-        "learning_status", "learn_url", "language_overview",
+        "diagnose_code", "autofix_code", "learning_status", "learn_url", "language_overview",
     }
 )
 _HYBRID_INSTANT_LOCAL_INTENTS = frozenset(
     {
         "local_math", "local_utility", "casual_chat", "os_navigation", "system_info",
         "create_files", "create_structure", "browser_recordings", "local_pc_index",
-        "local_file_not_found", "edit_selection", "learning_status", "learn_url",
+        "local_file_not_found", "edit_selection", "diagnose_code", "autofix_code",
+        "learning_status", "learn_url",
     }
 )
 _SKIP_WEB_INTENTS = frozenset(
     {
         "image_analysis", "inspect_file", "local_file_not_found", "local_pc_index",
-        "learning_status", "learn_url", "language_overview", "edit_selection", "casual_chat", "os_navigation",
+        "learning_status", "learn_url", "language_overview", "edit_selection", "diagnose_code",
+        "autofix_code", "casual_chat", "os_navigation",
         "system_info", "create_files", "create_structure", "browser_audit",
         "browser_recordings", "coding_agent", "local_math", "local_utility",
     }
@@ -284,6 +286,16 @@ def finalize_and_record(
         if error_hit:
             rag_parts.append(f"Diagnosa Error Analyzer:\n{error_hit['answer']}")
             has_direct_facts = True
+        ide_diags = effective_context.get("diagnostics")
+        if isinstance(ide_diags, list) and ide_diags:
+            diag_lines = [
+                f"- {d.get('fileName', 'file')}#L{d.get('line', 1)} [{d.get('severity', 'error')}]: {d.get('message', '')}"
+                for d in ide_diags[:8]
+                if isinstance(d, dict) and d.get("message")
+            ]
+            if diag_lines:
+                rag_parts.append("Diagnostik Error/Warning Langsung dari VS Code:\n" + "\n".join(diag_lines))
+                has_direct_facts = True
         if web_rag_text:
             rag_parts.append(web_rag_text)
             has_direct_facts = True

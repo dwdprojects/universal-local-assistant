@@ -1100,10 +1100,62 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         : attachedImages.length > 0
           ? 'Analisis gambar terlampir'
           : '');
+    // Gabungkan diagnostik IDE (error/warning merah) dari file aktif, snippet terpilih, & file @terlampir
+    const diagList: NonNullable<EditorContext['diagnostics']> = [...(baseCtx.diagnostics || [])];
+    const seenDiagKey = new Set(diagList.map((d) => `${d.filePath || d.fileName}:${d.line}:${d.message}`));
+    const extraPaths = new Set<string>();
+    for (const sn of selectedSnippets) {
+      if (sn.filePath) {
+        extraPaths.add(sn.filePath);
+      }
+    }
+    for (const af of attachedFiles) {
+      if (af.filePath) {
+        extraPaths.add(af.filePath);
+      }
+    }
+    for (const fsPath of extraPaths) {
+      if (diagList.length >= 20) {
+        break;
+      }
+      try {
+        const uri = vscode.Uri.file(fsPath);
+        for (const d of vscode.languages.getDiagnostics(uri)) {
+          if (
+            d.severity !== vscode.DiagnosticSeverity.Error &&
+            d.severity !== vscode.DiagnosticSeverity.Warning
+          ) {
+            continue;
+          }
+          const line = d.range.start.line + 1;
+          const msg = d.message.slice(0, 240);
+          const key = `${fsPath}:${line}:${msg}`;
+          if (seenDiagKey.has(key)) {
+            continue;
+          }
+          seenDiagKey.add(key);
+          diagList.push({
+            fileName: path.basename(fsPath),
+            filePath: fsPath,
+            line,
+            severity: d.severity === vscode.DiagnosticSeverity.Error ? 'error' : 'warning',
+            message: msg,
+            source: d.source || undefined,
+          });
+          if (diagList.length >= 20) {
+            break;
+          }
+        }
+      } catch {
+        // Abaikan URI yang gagal dibaca
+      }
+    }
+
     const ctx: EditorContext = {
       ...baseCtx,
       attachedFiles: attachedFiles.length > 0 ? attachedFiles : undefined,
       selectedSnippets: selectedSnippets.length > 0 ? selectedSnippets : undefined,
+      diagnostics: diagList.length > 0 ? diagList : undefined,
     };
     const override = this.callbacks.getLanguageOverride();
     const thresholdMb = this.callbacks.getCacheThresholdMb();

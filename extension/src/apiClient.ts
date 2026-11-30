@@ -25,6 +25,15 @@ export interface SelectedCodeSnippet {
   content: string;
 }
 
+export interface EditorDiagnosticItem {
+  fileName: string;
+  filePath?: string;
+  line: number; // 1-based
+  severity: 'error' | 'warning';
+  message: string;
+  source?: string;
+}
+
 export interface EditorContext {
   languageId?: string;
   fileName?: string;
@@ -33,6 +42,7 @@ export interface EditorContext {
   selectedText?: string;
   attachedFiles?: AttachedFileContext[];
   selectedSnippets?: SelectedCodeSnippet[];
+  diagnostics?: EditorDiagnosticItem[];
 }
 
 export interface ImageAttachment {
