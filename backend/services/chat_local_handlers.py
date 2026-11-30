@@ -10,6 +10,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from local_utilities import is_user_identity_query
+
 from services.chat_mention_resolver import IMAGE_EXTENSIONS
 
 
@@ -584,6 +586,8 @@ def try_handle_os_and_pc_query(
     agent_task_pre: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
     """Menjalankan OS Navigator & Local PC Indexer (SQLite FTS5) lalu mengembalikan respons siap pakai."""
+    if is_user_identity_query(message):
+        return None
     msg_l = (message or "").lower()
     is_create_local_pre = bool(
         re.search(

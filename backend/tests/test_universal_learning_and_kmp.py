@@ -204,6 +204,35 @@ class UniversalLearningAndKMPTests(unittest.TestCase):
         self.assertEqual(res_exp.status_code, 200)
         self.assertEqual(res_exp.get_json()["status"], "ok")
 
+    def test_06_local_user_and_computer_identity_query(self) -> None:
+        """Pertanyaan 'saya siapa ?' / 'nama komputer saya apa ?' dijawab info user & hostname lokal (bukan 'kamu siapa')."""
+        import getpass
+        import socket
+
+        expected_user = getpass.getuser()
+        expected_host = socket.gethostname()
+
+        for prompt in ("saya siapa ?", "siapa nama saya?", "nama komputer saya apa?", "whoami"):
+            res = self.client.post(
+                "/chat",
+                json={"message": prompt, "engine_mode": "classic", "online_docs_enabled": False},
+            )
+            self.assertEqual(res.status_code, 200)
+            body = res.get_json()
+            self.assertFalse(body["abstained"], f"Tidak boleh abstain untuk: {prompt}")
+            self.assertEqual(body["analysis"]["intent"], "local_utility")
+            self.assertIn(expected_user, body["answer"])
+            self.assertIn(expected_host, body["answer"])
+            self.assertNotIn("Halo! Ya, saya bisa berbahasa Indonesia", body["answer"])
+
+        # Pastikan 'kamu siapa ?' tetap dijawab sebagai identitas asisten (casual_chat)
+        bot_res = self.client.post(
+            "/chat",
+            json={"message": "kamu siapa ?", "engine_mode": "classic", "online_docs_enabled": False},
+        ).get_json()
+        self.assertEqual(bot_res["analysis"]["intent"], "casual_chat")
+        self.assertIn("Universal Local Assistant", bot_res["answer"])
+
 
 if __name__ == "__main__":
     unittest.main()

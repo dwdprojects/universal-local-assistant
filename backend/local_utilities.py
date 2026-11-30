@@ -1,15 +1,19 @@
-"""Utilitas Deterministik Instan Lokal (Kalkulator Matematika Aman, Konversi Unit, & Waktu Lokal).
+"""Utilitas Deterministik Instan Lokal (Kalkulator Matematika Aman, Konversi Unit, Waktu, & Identitas PC Lokal).
 
 Menangani pertanyaan praktis sehari-hari secara instan (< 1 ms) dan 100% akurat tanpa
 perlu membuang waktu mencari ke Web Search / Wikipedia (mis. "5 + 6 berapa ?",
-"20% dari 500000", "2048 MB berapa GB", "jam berapa sekarang").
+"20% dari 500000", "2048 MB berapa GB", "jam berapa sekarang", "saya siapa ?").
 """
 
 from __future__ import annotations
 
 import ast
+import getpass
 import operator
+import os
+import platform
 import re
+import socket
 from datetime import datetime
 from typing import Any
 
@@ -53,6 +57,58 @@ _DATETIME_QUERY_RE = re.compile(
     re.IGNORECASE,
 )
 
+_USER_IDENTITY_QUERY_RE = re.compile(
+    r"^\s*(?:(?:tolong|coba|cek|kasih\s+tau|beri\s+tahu)\s+)?"
+    r"(?:"
+    r"(?:saya|aku|gue|gw)\s+siapa|"
+    r"siapa\s+(?:saya|aku|gue|gw)|"
+    r"(?:siapa\s+)?nama\s+(?:saya|aku|pengguna(?:\s+ini)?|user(?:\s+ini)?)(?:\s+siapa|\s+apa)?|"
+    r"(?:apa\s+)?nama\s+(?:komputer|pc|laptop|perangkat|device|host|hostname)(?:\s+(?:saya|aku|ini))?(?:\s+apa|\s+siapa)?|"
+    r"(?:hostname|username)\s+(?:saya|aku|ini|komputer(?:\s+ini)?)(?:\s+apa)?|"
+    r"who\s*am\s*i|whoami|"
+    r"what(?:'s|\s+is)\s+my\s+(?:name|username|computer\s+name|hostname)"
+    r")(?:\s+(?:ya|dong|nih|sekarang|sih))?\s*[?!.]*\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_user_identity_query(message: str) -> bool:
+    """Mendeteksi pertanyaan identitas pengguna / nama komputer lokal ('saya siapa ?', 'nama komputer saya apa ?')."""
+    raw = (message or "").strip()
+    if not raw or len(raw) > 160:
+        return False
+    return bool(_USER_IDENTITY_QUERY_RE.match(raw))
+
+
+def _get_local_user_identity() -> dict[str, str]:
+    """Membaca identitas pengguna OS & nama komputer lokal lintas OS (Linux/macOS/Windows)."""
+    try:
+        username = getpass.getuser() or ""
+    except Exception:
+        username = ""
+    username = username.strip() or os.environ.get("USER") or os.environ.get("USERNAME") or "pengguna-lokal"
+
+    full_name = ""
+    try:
+        import pwd  # POSIX only (Linux/macOS)
+
+        gecos = str(pwd.getpwuid(os.getuid()).pw_gecos or "").split(",")[0].strip()
+        if gecos and gecos.lower() != username.lower():
+            full_name = gecos
+    except Exception:
+        full_name = ""
+
+    hostname = (socket.gethostname() or platform.node() or "komputer-lokal").strip()
+    os_name = platform.system() or "OS Lokal"
+    os_rel = platform.release() or ""
+    os_label = f"{os_name} {os_rel}".strip()
+    return {
+        "username": username,
+        "full_name": full_name,
+        "hostname": hostname,
+        "os_label": os_label,
+    }
+
 
 def _safe_eval_ast(node: ast.AST) -> float:
     if isinstance(node, ast.Expression):
@@ -95,6 +151,29 @@ def try_answer_local_utility(message: str) -> dict[str, Any] | None:
     # Jangan tangkap kode/URL/path file
     if re.search(r"(https?://|/|\\|```|\bfunction\b|\bdef\b|\bclass\b|\bwidget\b|\bcubit\b|\bflutter\b)", raw, re.IGNORECASE):
         return None
+
+    # 0. Identitas pengguna & nama komputer lokal ("saya siapa ?", "nama komputer saya apa ?", "whoami")
+    if _USER_IDENTITY_QUERY_RE.match(raw):
+        ident = _get_local_user_identity()
+        display_user = (
+            f"{ident['full_name']} (`{ident['username']}`)"
+            if ident["full_name"]
+            else f"`{ident['username']}`"
+        )
+        ans = (
+            f"Anda adalah pengguna lokal **{display_user}** pada komputer **`{ident['hostname']}`**.\n\n"
+            f"- **Nama Pengguna OS**: `{ident['username']}`"
+            + (f" ({ident['full_name']})" if ident["full_name"] else "")
+            + f"\n- **Nama Komputer (Hostname)**: `{ident['hostname']}`\n"
+            f"- **Sistem Operasi**: `{ident['os_label']}`\n\n"
+            "*Karena asisten ini berjalan **100% lokal** tanpa login akun Gmail/cloud, identitas Anda dikenali "
+            "langsung dari akun pengguna dan nama komputer ini.*"
+        )
+        return {
+            "answer": ans,
+            "intent": "local_utility",
+            "source_label": "Sumber: Local OS User & Hostname (0 ms)",
+        }
 
     # 1. Pertanyaan jam / tanggal lokal
     if _DATETIME_QUERY_RE.match(raw):
