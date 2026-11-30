@@ -151,6 +151,20 @@
       { "label": "Next.js Official", "url": "https://nextjs.org/docs/llms.txt", "language": "typescript", "keywords": ["nextjs", "react", "app router"] },
       { "label": "Svelte Official", "url": "https://svelte.dev/llms.txt", "language": "svelte", "keywords": ["svelte", "sveltekit"] },
       { "label": "Hono Web Framework", "url": "https://hono.dev/llms.txt", "language": "typescript", "keywords": ["hono", "edge", "api"] }
+    ],
+    "teacher_curriculum_topics": [
+      { "topic": "Perbandingan Flutter vs Kotlin Multiplatform (KMP) kapan memilih masing-masing", "language": "dart", "intent": "general_qa" },
+      { "topic": "Perbedaan BLoC, Cubit, dan Riverpod pada arsitektur Flutter skala besar", "language": "dart", "intent": "general_qa" },
+      { "topic": "Perbandingan REST API vs GraphQL vs gRPC beserta contoh kasus penggunaan", "language": "general", "intent": "general_qa" },
+      { "topic": "Cara kerja autentikasi JWT Access Token + Refresh Token vs Session Cookie yang aman", "language": "general", "intent": "general_qa" },
+      { "topic": "Optimasi query PostgreSQL dengan B-Tree Index, Composite Index, dan EXPLAIN ANALYZE", "language": "sql", "intent": "database" },
+      { "topic": "Best practice Docker Multi-Stage Build untuk image produksi yang kecil dan aman", "language": "docker", "intent": "general_qa" },
+      { "topic": "Strategi caching dengan Redis (Cache-Aside, TTL, dan pencegahan cache stampede)", "language": "python", "intent": "database" },
+      { "topic": "Perbandingan concurrency: Python asyncio, Go Goroutines, Kotlin Coroutines, dan Dart Isolate", "language": "general", "intent": "concurrency" },
+      { "topic": "Git workflow tim profesional: perbedaan git merge, git rebase, dan cherry-pick", "language": "bash", "intent": "general_qa" },
+      { "topic": "Design Pattern paling penting untuk developer: Repository, Factory, Strategy, dan Observer", "language": "general", "intent": "general_qa" },
+      { "topic": "Best practice Unit Testing, Mocking, dan Dependency Injection di aplikasi backend", "language": "python", "intent": "testing" },
+      { "topic": "Cara merancang pipeline CI/CD GitHub Actions yang cepat dengan caching dan quality gate", "language": "yaml", "intent": "general_qa" }
     ]
   }
 }

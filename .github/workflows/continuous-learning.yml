@@ -18,10 +18,15 @@ on:
         description: 'Buat Pull Request daripada push langsung ke main (true/false)'
         required: false
         default: 'false'
+      enable_teacher:
+        description: 'Aktifkan Verified AI Teacher Synthesizer (GitHub Models / Gemini API)'
+        required: false
+        default: 'true'
 
 permissions:
   contents: write
   pull-requests: write
+  models: read
 
 concurrency:
   group: continuous-knowledge-learning
@@ -55,17 +60,29 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
-      - name: Harvest OSS GitHub & Official Docs + Verify + Regression Gate
+      - name: Harvest Multi-Source OSS, Official Docs & Verified Teacher + Regression Gate
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ULA_TEACHER_API_URL: ${{ secrets.ULA_TEACHER_API_URL }}
+          ULA_TEACHER_API_KEY: ${{ secrets.ULA_TEACHER_API_KEY }}
+          ULA_TEACHER_MODEL: ${{ vars.ULA_TEACHER_MODEL }}
         run: |
           MAX_ENTRIES="${{ github.event.inputs.max_entries || '15' }}"
           LANG_FILTER="${{ github.event.inputs.languages || '' }}"
-          python backend/learning/ci_continuous_learn.py --max-entries "$MAX_ENTRIES" --languages "$LANG_FILTER"
+          TEACHER_FLAG="--enable-teacher"
+          if [ "${{ github.event.inputs.enable_teacher }}" = "false" ]; then
+            TEACHER_FLAG=""
+          fi
+          python backend/learning/ci_continuous_learn.py --max-entries "$MAX_ENTRIES" --languages "$LANG_FILTER" $TEACHER_FLAG
 
       - name: Run Backend Verification Suite (Regression & Isolation Guard)
         run: |
-          python -m unittest backend/tests/test_scalability_and_retention.py backend/tests/test_security_and_wsgi.py -v
+          python -m unittest \
+            backend/tests/test_scalability_and_retention.py \
+            backend/tests/test_security_and_wsgi.py \
+            backend/tests/test_universal_learning_and_kmp.py \
+            backend/tests/test_multi_source_and_teacher.py -v
           python -m unittest backend/tests/test_backend.py \
             -k test_01 -k test_02 -k test_03 -k test_05 -k test_06 \
             -k test_25 -k test_26 -k test_27 -k test_28 -k test_29 \

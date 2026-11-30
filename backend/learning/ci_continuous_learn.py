@@ -34,6 +34,7 @@ from accuracy.calibration import ConfidenceCalibrator
 from db_manager import IndexDatabase
 from eval.regression_gate import RegressionGate
 from knowledge_base import KnowledgeBase
+from learning.teacher_synthesizer import VerifiedTeacherSynthesizer
 from learning.web_harvester import OpenSourceKnowledgeHarvester, normalize_language_name
 from template_engine import TemplateEngine
 from verification.code_verifier import CodeVerifier
@@ -119,11 +120,13 @@ def run_continuous_learning_cycle(
     golden_set_path: str | Path | None = None,
     history_path: str | Path | None = None,
     harvester: OpenSourceKnowledgeHarvester | None = None,
+    teacher_synthesizer: VerifiedTeacherSynthesizer | None = None,
+    enable_teacher: bool = False,
     languages: list[str] | None = None,
     max_new_entries: int = 12,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Menjalankan satu siklus penuh harvest -> verify -> regression gate -> atomic commit."""
+    """Menjalankan satu siklus penuh harvest -> (optional teacher distill) -> verify -> regression gate -> atomic commit."""
     resolved_kb = Path(kb_path) if kb_path else (BACKEND_DIR / "knowledge_base.json")
     resolved_tpl = Path(templates_dir) if templates_dir else (BACKEND_DIR / "templates")
     resolved_gs = Path(golden_set_path) if golden_set_path else (BACKEND_DIR / "eval" / "golden_set.json")
@@ -137,6 +140,34 @@ def run_continuous_learning_cycle(
 
     raw_candidates = hv.harvest_all(languages=languages, max_candidates=max_new_entries)
     existing = kb.get_all_entries()
+
+    # Tahap 0.5 (Opsional Paket 2): Verified AI Teacher Synthesizer (GitHub Models / Gemini API)
+    # Tetap bersifat kandidat mentah yang WAJIB lulus Dedupe + CodeVerifier + RegressionGate di bawah!
+    teacher_enriched_count = 0
+    teacher_synthesized_count = 0
+    teacher_provider = ""
+    if enable_teacher or teacher_synthesizer is not None:
+        ts = teacher_synthesizer or VerifiedTeacherSynthesizer()
+        if ts.is_configured():
+            lang_filter_set = {normalize_language_name(l) for l in (languages or []) if l.strip()} or None
+            existing_ids = {str(e.get("id") or "") for e in existing} | {str(c.get("id") or "") for c in raw_candidates}
+            curriculum = list(((hv.config or {}).get("multi_source") or {}).get("teacher_curriculum_topics") or [])
+            synth_items = ts.synthesize_curriculum_and_active_topics(
+                curriculum_topics=curriculum,
+                active_topics_path=hv.active_topics_path,
+                existing_ids=existing_ids,
+                rotation_seed=hv.rotation_seed,
+                max_topics=2,
+                languages=lang_filter_set,
+            )
+            teacher_synthesized_count = len(synth_items)
+            # Hanya perkaya kandidat yang belum duplikat agar hemat token & kuota API
+            fresh_cands = [c for c in raw_candidates if not _is_duplicate_of_existing(c, existing)]
+            enriched_fresh, teacher_enriched_count = ts.enrich_harvested_candidates(fresh_cands, max_enrich=4)
+            # Gabungkan: hasil sintesis kurikulum/active-learning + kandidat segar terperkaya
+            raw_candidates = synth_items + enriched_fresh
+            if ts.last_provider_used:
+                teacher_provider = f"{ts.last_provider_used}:{ts.last_model_used}"
 
     # Tahap 1: Dedupe & CodeVerifier pada tiap kandidat
     pre_verified: list[dict[str, Any]] = []
@@ -239,6 +270,9 @@ def run_continuous_learning_cycle(
                 "total_kb_entries": int(upsert_res.get("total_entries", len(kb.get_all_entries()))),
                 "total_languages": len(kb.data.get("languages") or {}),
                 "shards_by_language": shard_stats.get("shards_by_language", {}),
+                "teacher_provider": teacher_provider,
+                "teacher_enriched_count": teacher_enriched_count,
+                "teacher_synthesized_count": teacher_synthesized_count,
             }
         )
         resolved_hist.parent.mkdir(parents=True, exist_ok=True)
@@ -262,6 +296,9 @@ def run_continuous_learning_cycle(
         "quarantined_regression": quarantined_regression,
         "regression_metrics": final_gate_report.get("candidate_metrics", {}),
         "shard_stats": shard_stats,
+        "teacher_provider": teacher_provider,
+        "teacher_enriched_count": teacher_enriched_count,
+        "teacher_synthesized_count": teacher_synthesized_count,
     }
 
 
@@ -269,6 +306,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Continuous Knowledge Learning Runner (GitHub Actions / CLI)")
     parser.add_argument("--max-entries", type=int, default=12, help="Maksimal entri baru per siklus")
     parser.add_argument("--languages", type=str, default="", help="Filter bahasa dipisah koma (mis. dart,python,javascript)")
+    parser.add_argument("--enable-teacher", action="store_true", help="Aktifkan Verified AI Teacher Synthesizer (GitHub Models / Gemini API)")
     parser.add_argument("--dry-run", action="store_true", help="Uji tanpa menulis ke knowledge_base.json")
     args = parser.parse_args()
 
@@ -276,6 +314,7 @@ def main() -> int:
     result = run_continuous_learning_cycle(
         languages=langs,
         max_new_entries=max(1, min(args.max_entries, 30)),
+        enable_teacher=bool(args.enable_teacher),
         dry_run=args.dry_run,
     )
     print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -293,6 +332,12 @@ def main() -> int:
                 f"- **Rejected by CodeVerifier**: `{len(result.get('rejected_code') or [])}`",
                 f"- **Quarantined by RegressionGate**: `{len(result.get('quarantined_regression') or [])}`",
             ]
+            if result.get("teacher_provider"):
+                lines.append(
+                    f"- **Verified AI Teacher**: `{result['teacher_provider']}` "
+                    f"(enriched=`{result.get('teacher_enriched_count', 0)}`, "
+                    f"synthesized=`{result.get('teacher_synthesized_count', 0)}`)"
+                )
             if m:
                 lines.append(
                     f"- **Golden Set Metrics**: `precision@1={m.get('precision_at_1')}`, "
