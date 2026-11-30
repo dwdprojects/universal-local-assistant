@@ -1,6 +1,6 @@
 {
-  "version": "2.0",
-  "description": "Konfigurasi Polyglot Self-Expanding Harvester: 20+ bahasa pemrograman + penemuan dinamis repo open-source bahasa apa pun di GitHub + 6 registry & rilis resmi. Rotasi halaman & slice otomatis setiap siklus.",
+  "version": "3.0",
+  "description": "Konfigurasi Multi-Source Self-Expanding Harvester: 20+ bahasa GitHub OSS + Rilis/Registry resmi + StackOverflow Accepted Q&A + MDN Web Docs + tldr-pages CLI + OWASP Security + Wikipedia CS + Official llms.txt.",
   "allowed_oss_licenses": [
     "MIT",
     "Apache-2.0",
@@ -89,5 +89,68 @@
     "crates_io": ["tokio", "serde", "axum", "clap", "reqwest"],
     "packagist": ["laravel/framework", "guzzlehttp/guzzle", "symfony/console"],
     "rubygems": ["rails", "sinatra", "rspec"]
+  },
+  "multi_source": {
+    "stackoverflow_tags": [
+      { "tag": "flutter", "language": "dart" },
+      { "tag": "kotlin-multiplatform", "language": "kotlin" },
+      { "tag": "jetpack-compose", "language": "kotlin" },
+      { "tag": "fastapi", "language": "python" },
+      { "tag": "django", "language": "python" },
+      { "tag": "typescript", "language": "typescript" },
+      { "tag": "next.js", "language": "typescript" },
+      { "tag": "node.js", "language": "javascript" },
+      { "tag": "laravel", "language": "php" },
+      { "tag": "go", "language": "go" },
+      { "tag": "rust", "language": "rust" },
+      { "tag": "docker", "language": "docker" },
+      { "tag": "postgresql", "language": "sql" }
+    ],
+    "mdn_topics": [
+      { "query": "CSS Grid Layout", "language": "css" },
+      { "query": "CSS Flexbox", "language": "css" },
+      { "query": "Fetch API", "language": "javascript" },
+      { "query": "JavaScript Promise", "language": "javascript" },
+      { "query": "async function await", "language": "javascript" },
+      { "query": "CORS Cross-Origin Resource Sharing", "language": "javascript" },
+      { "query": "WebSockets API", "language": "javascript" },
+      { "query": "Web Storage localStorage", "language": "javascript" },
+      { "query": "Semantic HTML elements", "language": "html" },
+      { "query": "ARIA accessibility roles", "language": "html" }
+    ],
+    "tldr_commands": [
+      "git", "docker", "kubectl", "curl", "ssh", "grep", "find", "sed", "awk",
+      "tar", "rsync", "tmux", "systemctl", "nginx", "ffmpeg", "adb", "psql", "sqlite3", "jq"
+    ],
+    "owasp_cheatsheets": [
+      { "file": "SQL_Injection_Prevention_Cheat_Sheet", "title": "SQL Injection Prevention", "language": "sql" },
+      { "file": "Cross_Site_Scripting_Prevention_Cheat_Sheet", "title": "Cross-Site Scripting (XSS) Prevention", "language": "javascript" },
+      { "file": "Authentication_Cheat_Sheet", "title": "Authentication Security", "language": "general" },
+      { "file": "REST_Security_Cheat_Sheet", "title": "REST API Security", "language": "general" },
+      { "file": "Docker_Security_Cheat_Sheet", "title": "Docker Container Security", "language": "docker" },
+      { "file": "Input_Validation_Cheat_Sheet", "title": "Input Validation", "language": "general" }
+    ],
+    "wikipedia_concepts": [
+      { "label": "SOLID (Object-Oriented Design)", "en_title": "SOLID", "id_title": "SOLID", "language": "general", "keywords": ["solid", "oop", "clean code"] },
+      { "label": "CAP Theorem", "en_title": "CAP_theorem", "id_title": "", "language": "general", "keywords": ["cap", "distributed", "consistency"] },
+      { "label": "ACID (Database Transactions)", "en_title": "ACID", "id_title": "ACID", "language": "sql", "keywords": ["acid", "transaction", "database"] },
+      { "label": "Microservices Architecture", "en_title": "Microservices", "id_title": "", "language": "general", "keywords": ["microservices", "distributed", "backend"] },
+      { "label": "GraphQL", "en_title": "GraphQL", "id_title": "GraphQL", "language": "general", "keywords": ["graphql", "api", "query"] },
+      { "label": "REST (Representational State Transfer)", "en_title": "REST", "id_title": "REST", "language": "general", "keywords": ["rest", "http", "api"] },
+      { "label": "OAuth 2.0", "en_title": "OAuth", "id_title": "OAuth", "language": "general", "keywords": ["oauth", "auth", "token"] },
+      { "label": "WebAssembly (Wasm)", "en_title": "WebAssembly", "id_title": "WebAssembly", "language": "general", "keywords": ["wasm", "webassembly", "browser"] },
+      { "label": "Dependency Injection", "en_title": "Dependency_injection", "id_title": "", "language": "general", "keywords": ["di", "ioc", "architecture"] },
+      { "label": "Big O Notation", "en_title": "Big_O_notation", "id_title": "", "language": "general", "keywords": ["big-o", "complexity", "algorithm"] },
+      { "label": "Database Index", "en_title": "Database_index", "id_title": "", "language": "sql", "keywords": ["index", "btree", "query optimization"] },
+      { "label": "Event Loop", "en_title": "Event_loop", "id_title": "", "language": "javascript", "keywords": ["event loop", "async", "concurrency"] }
+    ],
+    "official_llms_docs": [
+      { "label": "Flutter & Dart Official", "url": "https://docs.flutter.dev/llms.txt", "language": "dart", "keywords": ["flutter", "dart", "widget"] },
+      { "label": "Kotlin & KMP Official", "url": "https://kotlinlang.org/llms.txt", "language": "kotlin", "keywords": ["kotlin", "kmp", "multiplatform"] },
+      { "label": "FastAPI Official", "url": "https://fastapi.tiangolo.com/llms.txt", "language": "python", "keywords": ["fastapi", "pydantic", "asgi"] },
+      { "label": "Next.js Official", "url": "https://nextjs.org/docs/llms.txt", "language": "typescript", "keywords": ["nextjs", "react", "app router"] },
+      { "label": "Svelte Official", "url": "https://svelte.dev/llms.txt", "language": "svelte", "keywords": ["svelte", "sveltekit"] },
+      { "label": "Hono Web Framework", "url": "https://hono.dev/llms.txt", "language": "typescript", "keywords": ["hono", "edge", "api"] }
+    ]
   }
 }

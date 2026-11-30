@@ -30,6 +30,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from learning.multi_source_harvester import MultiSourceKnowledgeHarvester
+
 
 DEFAULT_SOURCES_PATH = Path(__file__).resolve().parent / "harvester_sources.json"
 DEFAULT_ACTIVE_TOPICS_PATH = Path(__file__).resolve().parent.parent / "eval" / "active_learning_topics.json"
@@ -189,6 +191,7 @@ class OpenSourceKnowledgeHarvester:
         active_topics_path: str | Path | None = None,
         github_token: str | None = None,
         http_get_json: Callable[[str, dict[str, str]], Any] | None = None,
+        http_get_text: Callable[[str, dict[str, str]], str | None] | None = None,
         rotation_seed: int | None = None,
     ) -> None:
         self.sources_path = Path(sources_path) if sources_path else DEFAULT_SOURCES_PATH
@@ -196,6 +199,7 @@ class OpenSourceKnowledgeHarvester:
         self.config = self._load_config()
         self.github_token = github_token if github_token is not None else os.environ.get("GITHUB_TOKEN", "").strip()
         self._custom_http_get_json = http_get_json
+        self._custom_http_get_text = http_get_text
         self.timeout = int((self.config.get("limits") or {}).get("request_timeout_seconds", 12))
         self.allowed_licenses = {
             str(x).upper() for x in (self.config.get("allowed_oss_licenses") or ["MIT", "Apache-2.0", "BSD-3-Clause"])
@@ -206,6 +210,14 @@ class OpenSourceKnowledgeHarvester:
             now = datetime.now(timezone.utc)
             # Slot rotasi berubah tiap 6 jam (4 slot/hari * 365 hari) agar setiap run selalu dapat repo baru
             self.rotation_seed = now.timetuple().tm_yday * 4 + (now.hour // 6)
+        self.multi_source = MultiSourceKnowledgeHarvester(
+            config=self.config,
+            rotation_seed=self.rotation_seed,
+            timeout=self.timeout,
+            http_get_json=self._custom_http_get_json,
+            http_get_text=self._custom_http_get_text,
+            offline_mock_mode=(self._custom_http_get_json is not None and self._custom_http_get_text is None),
+        )
 
     def _load_config(self) -> dict[str, Any]:
         if not self.sources_path.exists():
@@ -753,6 +765,7 @@ class OpenSourceKnowledgeHarvester:
 
         collected: list[dict[str, Any]] = []
         collected.extend(self.harvest_active_learning_topics(lang_set))
+        collected.extend(self.multi_source.harvest_all_sources(lang_set))
         collected.extend(self.harvest_github_oss_repos(lang_set))
         collected.extend(self.harvest_dynamic_any_language_oss(lang_set))
         collected.extend(self.harvest_official_github_releases(lang_set))
