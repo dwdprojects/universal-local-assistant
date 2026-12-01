@@ -657,5 +657,82 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-01T13:38:34.560315+00:00",
+    "promoted_count": 9,
+    "promoted_ids": [
+      "so_docker_23935141_how_to_copy_docker_images_from_o",
+      "so_docker_17157721_how_to_get_a_docker_container_s_",
+      "wiki_general_oauth_2_0",
+      "wiki_general_webassembly_wasm",
+      "oss_gh_swift_swiftuix_swiftuix",
+      "oss_gh_go_karldoenitz_tigo",
+      "oss_gh_ruby_paper_trail_gem_paper_trail",
+      "oss_gh_bash_niieani_bash_oo_framework",
+      "oss_gh_dart_atsign_foundation_at_client_sdk"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "bash",
+      "dart",
+      "docker",
+      "general",
+      "go",
+      "ruby",
+      "swift"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (2450 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/23935141/how-to-copy-docker-images-from-one-host-to-another-without-using-a-repository",
+      "StackOverflow Accepted Answer (2261 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/17157721/how-to-get-a-docker-containers-ip-address-from-the-host",
+      "Wikipedia ID (CC-BY-SA 4.0): OAuth 2.0 (https://id.wikipedia.org/wiki/OAuth)",
+      "Wikipedia EN (CC-BY-SA 4.0): WebAssembly (Wasm) (https://en.wikipedia.org/wiki/WebAssembly)",
+      "GitHub OSS: SwiftUIX/SwiftUIX (MIT) - https://github.com/SwiftUIX/SwiftUIX",
+      "GitHub OSS: karldoenitz/Tigo (MIT) - https://github.com/karldoenitz/Tigo",
+      "GitHub OSS: paper-trail-gem/paper_trail (MIT) - https://github.com/paper-trail-gem/paper_trail",
+      "GitHub OSS: niieani/bash-oo-framework (MIT) - https://github.com/niieani/bash-oo-framework",
+      "GitHub OSS: atsign-foundation/at_client_sdk (BSD-3-Clause) - https://github.com/atsign-foundation/at_client_sdk"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0632,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 140,
+    "total_languages": 20,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 2,
+      "csharp": 2,
+      "css": 1,
+      "dart": 12,
+      "docker": 3,
+      "elixir": 3,
+      "general": 6,
+      "go": 4,
+      "html": 2,
+      "java": 1,
+      "javascript": 14,
+      "kotlin": 8,
+      "php": 5,
+      "python": 13,
+      "ruby": 6,
+      "rust": 8,
+      "sql": 1,
+      "swift": 2,
+      "typescript": 4
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
