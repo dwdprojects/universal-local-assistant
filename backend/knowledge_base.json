@@ -587,6 +587,17 @@
         "join"
       ],
       "comment_prefix": "--"
+    },
+    "svelte": {
+      "display_name": "Svelte",
+      "file_ext": ".svelte",
+      "run_cmd": "npm run dev",
+      "project_cmd": "npx sv create",
+      "keywords": [
+        "svelte",
+        "sveltekit"
+      ],
+      "comment_prefix": "//"
     }
   },
   "topics": {
