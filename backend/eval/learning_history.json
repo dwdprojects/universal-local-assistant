@@ -840,5 +840,92 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-03T19:14:03.736038+00:00",
+    "promoted_count": 12,
+    "promoted_ids": [
+      "so_docker_22049212_copying_files_from_docker_contai",
+      "so_docker_21553353_what_is_the_difference_between_c",
+      "so_sql_9463318_how_to_exit_from_postgresql_comm",
+      "so_sql_3949876_how_to_switch_databases_in_psql",
+      "mdn_javascript_async_function_expression",
+      "mdn_javascript_cross_origin_resource_sharing_cors",
+      "oss_gh_ruby_heartcombo_devise",
+      "oss_gh_python_langchain_ai_langchain",
+      "official_rel_python_fastapi_0_165_1",
+      "official_pypi_fastapi_0_165_1",
+      "official_npm_next_16_5_0",
+      "official_npm_prisma_8_0_0_rc_39"
+    ],
+    "replaced_ids": [
+      "official_rel_python_fastapi_0_165_1",
+      "official_pypi_fastapi_0_165_1",
+      "official_npm_next_16_5_0",
+      "official_npm_prisma_8_0_0_rc_39"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "docker",
+      "javascript",
+      "python",
+      "ruby",
+      "sql"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (3043 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/22049212/copying-files-from-docker-container-to-host",
+      "StackOverflow Accepted Answer (2905 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/21553353/what-is-the-difference-between-cmd-and-entrypoint-in-a-dockerfile",
+      "StackOverflow Accepted Answer (1979 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/9463318/how-to-exit-from-postgresql-command-line-utility-psql",
+      "StackOverflow Accepted Answer (1599 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/3949876/how-to-switch-databases-in-psql",
+      "MDN Web Docs: async function expression (https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/async_function)",
+      "MDN Web Docs: Cross-Origin Resource Sharing (CORS) (https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS)",
+      "GitHub OSS: heartcombo/devise (MIT) - https://github.com/heartcombo/devise",
+      "GitHub OSS: langchain-ai/langchain (MIT) - https://github.com/langchain-ai/langchain",
+      "Official Release: FastAPI Official 0.165.1 (https://github.com/fastapi/fastapi/releases/tag/0.165.1)",
+      "Official PyPI: fastapi 0.165.1 (https://pypi.org/project/fastapi/)",
+      "Official npm: next 16.5.0 (https://www.npmjs.com/package/next)",
+      "Official npm: prisma 8.0.0-rc.39 (https://www.npmjs.com/package/prisma)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0632,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 160,
+    "total_languages": 21,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 2,
+      "csharp": 2,
+      "css": 2,
+      "dart": 12,
+      "docker": 5,
+      "elixir": 3,
+      "general": 7,
+      "go": 6,
+      "html": 2,
+      "java": 1,
+      "javascript": 19,
+      "kotlin": 9,
+      "php": 6,
+      "python": 14,
+      "ruby": 7,
+      "rust": 8,
+      "sql": 3,
+      "svelte": 1,
+      "swift": 3,
+      "typescript": 5
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
