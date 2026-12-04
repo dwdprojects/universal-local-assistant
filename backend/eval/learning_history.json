@@ -927,5 +927,83 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-04T12:27:32.941279+00:00",
+    "promoted_count": 9,
+    "promoted_ids": [
+      "so_typescript_74421327_nextrouter_was_not_mounted_next_",
+      "so_typescript_65632698_how_to_open_a_link_in_a_new_tab_",
+      "so_javascript_1911015_how_do_i_debug_node_js_applicati",
+      "so_javascript_2727167_how_do_you_get_a_list_of_the_nam",
+      "so_php_34199982_how_can_i_query_all_the_graphql_",
+      "so_php_13917558_laravel_eloquent_or_fluent_rando",
+      "oss_gh_python_vitalik_django_ninja",
+      "oss_gh_kotlin_chuckerteam_chucker",
+      "official_npm_prisma_8_0_0_rc_40"
+    ],
+    "replaced_ids": [
+      "official_npm_prisma_8_0_0_rc_40"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "javascript",
+      "kotlin",
+      "php",
+      "python",
+      "typescript"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (152 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/74421327/nextrouter-was-not-mounted-next-js",
+      "StackOverflow Accepted Answer (147 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/65632698/how-to-open-a-link-in-a-new-tab-in-nextjs",
+      "StackOverflow Accepted Answer (1715 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/1911015/how-do-i-debug-node-js-applications",
+      "StackOverflow Accepted Answer (1655 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/2727167/how-do-you-get-a-list-of-the-names-of-all-files-present-in-a-directory-in-node-j",
+      "StackOverflow Accepted Answer (392 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/34199982/how-can-i-query-all-the-graphql-type-fields-without-writing-a-long-query",
+      "StackOverflow Accepted Answer (385 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/13917558/laravel-eloquent-or-fluent-random-row",
+      "GitHub OSS: vitalik/django-ninja (MIT) - https://github.com/vitalik/django-ninja",
+      "GitHub OSS: ChuckerTeam/chucker (Apache-2.0) - https://github.com/ChuckerTeam/chucker",
+      "Official npm: prisma 8.0.0-rc.40 (https://www.npmjs.com/package/prisma)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0633,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 168,
+    "total_languages": 21,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 2,
+      "csharp": 2,
+      "css": 2,
+      "dart": 12,
+      "docker": 5,
+      "elixir": 3,
+      "general": 7,
+      "go": 6,
+      "html": 2,
+      "java": 1,
+      "javascript": 21,
+      "kotlin": 10,
+      "php": 8,
+      "python": 15,
+      "ruby": 7,
+      "rust": 8,
+      "sql": 3,
+      "svelte": 1,
+      "swift": 3,
+      "typescript": 7
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
