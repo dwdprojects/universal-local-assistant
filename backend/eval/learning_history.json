@@ -1096,5 +1096,82 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-05T23:43:01.869274+00:00",
+    "promoted_count": 8,
+    "promoted_ids": [
+      "so_go_24790175_when_does_the_init_function_run",
+      "so_rust_31192956_what_s_the_de_facto_way_of_readi",
+      "so_rust_37928591_is_there_a_command_to_update_car",
+      "oss_gh_dart_klisiewicz_flutter_bloc_patterns",
+      "oss_gh_typescript_copilotkit_copilotkit",
+      "oss_gh_php_barryvdh_laravel_ide_helper",
+      "oss_gh_php_guzzle_guzzle",
+      "official_pypi_fastapi_0_165_2"
+    ],
+    "replaced_ids": [
+      "official_pypi_fastapi_0_165_2"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "dart",
+      "go",
+      "php",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (569 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/24790175/when-does-the-init-function-run",
+      "StackOverflow Accepted Answer (356 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/31192956/whats-the-de-facto-way-of-reading-and-writing-files-in-rust-1-x",
+      "StackOverflow Accepted Answer (353 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/37928591/is-there-a-command-to-update-cargo-to-the-latest-official-release",
+      "GitHub OSS: klisiewicz/flutter-bloc-patterns (MIT) - https://github.com/klisiewicz/flutter-bloc-patterns",
+      "GitHub OSS: CopilotKit/CopilotKit (MIT) - https://github.com/CopilotKit/CopilotKit",
+      "GitHub OSS: barryvdh/laravel-ide-helper (MIT) - https://github.com/barryvdh/laravel-ide-helper",
+      "GitHub OSS: guzzle/guzzle (MIT) - https://github.com/guzzle/guzzle",
+      "Official PyPI: fastapi 0.165.2 (https://pypi.org/project/fastapi/)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0636,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 186,
+    "total_languages": 21,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 2,
+      "csharp": 2,
+      "css": 2,
+      "dart": 16,
+      "docker": 5,
+      "elixir": 3,
+      "general": 9,
+      "go": 7,
+      "html": 2,
+      "java": 1,
+      "javascript": 22,
+      "kotlin": 13,
+      "php": 10,
+      "python": 15,
+      "ruby": 7,
+      "rust": 10,
+      "sql": 5,
+      "svelte": 1,
+      "swift": 3,
+      "typescript": 8
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
