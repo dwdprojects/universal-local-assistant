@@ -1173,5 +1173,81 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-06T05:18:19.697449+00:00",
+    "promoted_count": 8,
+    "promoted_ids": [
+      "so_docker_16047306_how_is_docker_different_from_a_v",
+      "so_docker_24319662_from_inside_of_a_docker_containe",
+      "so_sql_769683_how_to_show_tables_in_postgresql",
+      "so_sql_109325_postgresql_describe_table",
+      "so_dart_48893935_how_can_i_remove_the_debug_banne",
+      "so_dart_50081213_how_do_i_use_hexadecimal_color_s",
+      "mdn_css_flexbox",
+      "official_rel_python_fastapi_0_165_2"
+    ],
+    "replaced_ids": [
+      "official_rel_python_fastapi_0_165_2"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "css",
+      "dart",
+      "docker",
+      "python",
+      "sql"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (4502 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/16047306/how-is-docker-different-from-a-virtual-machine",
+      "StackOverflow Accepted Answer (3568 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/24319662/from-inside-of-a-docker-container-how-do-i-connect-to-the-localhost-of-the-mach",
+      "StackOverflow Accepted Answer (2649 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/769683/how-to-show-tables-in-postgresql",
+      "StackOverflow Accepted Answer (2264 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/109325/postgresql-describe-table",
+      "StackOverflow Accepted Answer (824 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/48893935/how-can-i-remove-the-debug-banner-in-flutter",
+      "StackOverflow Accepted Answer (679 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/50081213/how-do-i-use-hexadecimal-color-strings-in-flutter",
+      "MDN Web Docs: Flexbox (https://developer.mozilla.org/en-US/docs/Glossary/Flexbox)",
+      "Official Release: FastAPI Official 0.165.2 (https://github.com/fastapi/fastapi/releases/tag/0.165.2)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0636,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 193,
+    "total_languages": 21,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 2,
+      "csharp": 2,
+      "css": 3,
+      "dart": 18,
+      "docker": 7,
+      "elixir": 3,
+      "general": 9,
+      "go": 7,
+      "html": 2,
+      "java": 1,
+      "javascript": 22,
+      "kotlin": 13,
+      "php": 10,
+      "python": 15,
+      "ruby": 7,
+      "rust": 10,
+      "sql": 7,
+      "svelte": 1,
+      "swift": 3,
+      "typescript": 8
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
