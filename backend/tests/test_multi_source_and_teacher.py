@@ -152,10 +152,54 @@ class MultiSourceHarvesterTests(unittest.TestCase):
     def test_03_multi_source_passes_code_verifier_and_regression_gate_e2e(self) -> None:
         """Kandidat multi-source lulus CodeVerifier + RegressionGate 100 golden cases & tersimpan ke shard."""
         mock_json, mock_text = _build_mock_multi_source_callbacks()
+        # Pakai konfigurasi sumber sintetis terisolasi agar tidak pernah bentrok dengan entri nyata
+        # yang baru saja dipromosikan oleh Step 6 Continuous Learning ke `backend/knowledge/*.jsonl`.
+        isolated_cfg = {
+            "allowed_oss_licenses": ["MIT", "Apache-2.0"],
+            "limits": {"max_new_entries_per_run": 10, "max_answer_chars": 950, "max_code_chars": 1800},
+            "dynamic_any_language_discovery": {"enabled": False, "queries": []},
+            "github_discovery_topics": [],
+            "official_github_releases": [],
+            "official_registries": {},
+            "multi_source": {
+                "stackoverflow_tags": [
+                    {"tag": "fastapi-e2e-synth", "language": "python"},
+                    {"tag": "ts-e2e-synth", "language": "typescript"},
+                ],
+                "mdn_topics": [
+                    {"query": "Synthetic Grid Spec V9", "language": "css"},
+                ],
+                "tldr_commands": ["synthcli_alpha", "synthcli_beta"],
+                "owasp_cheatsheets": [
+                    {"file": "Synth_Auth_Sheet_V9", "title": "Synthetic Auth Hardening V9", "language": "general"},
+                ],
+                "wikipedia_concepts": [
+                    {
+                        "label": "Synthetic Distributed Consensus V9",
+                        "en_title": "Synthetic_Distributed_Consensus_V9",
+                        "id_title": "",
+                        "language": "general",
+                        "keywords": ["consensus", "distributed", "synthv9"],
+                    }
+                ],
+                "official_llms_docs": [
+                    {
+                        "label": "SynthFramework Official V9",
+                        "url": "https://example.invalid/synth-v9/llms.txt",
+                        "language": "python",
+                        "keywords": ["synthframework", "v9"],
+                    }
+                ],
+            },
+        }
+        mock_cfg_path = self.tmp / "isolated_multi_sources.json"
+        mock_cfg_path.write_text(json.dumps(isolated_cfg), encoding="utf-8")
+
         hv = OpenSourceKnowledgeHarvester(
+            sources_path=mock_cfg_path,
             http_get_json=mock_json,
             http_get_text=mock_text,
-            rotation_seed=1,
+            rotation_seed=0,
         )
         report = run_continuous_learning_cycle(
             kb_path=self.tmp / "knowledge_base.json",
@@ -316,7 +360,37 @@ class VerifiedTeacherSynthesizerTests(unittest.TestCase):
                 }
             return {"choices": [{"message": {"content": json.dumps(payload_obj)}}]}
 
+        teacher_cfg_path = self.tmp / "isolated_teacher_sources.json"
+        teacher_cfg_path.write_text(
+            json.dumps(
+                {
+                    "allowed_oss_licenses": ["MIT"],
+                    "limits": {"max_new_entries_per_run": 6},
+                    "dynamic_any_language_discovery": {"enabled": False, "queries": []},
+                    "github_discovery_topics": [],
+                    "official_github_releases": [],
+                    "official_registries": {},
+                    "multi_source": {
+                        "teacher_curriculum_topics": [
+                            {
+                                "topic": "Arsitektur sintetis Flutter Impeller vs KMP SwiftUI interop V9",
+                                "language": "dart",
+                                "intent": "general_qa",
+                            },
+                            {
+                                "topic": "Optimasi indeks sintetis PostgreSQL B-Tree EXPLAIN ANALYZE V9",
+                                "language": "sql",
+                                "intent": "database",
+                            },
+                        ]
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
         hv = OpenSourceKnowledgeHarvester(
+            sources_path=teacher_cfg_path,
             active_topics_path=active_file,
             http_get_json=lambda _u, _h: None,
             http_get_text=lambda _u, _h: None,

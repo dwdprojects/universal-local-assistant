@@ -78,15 +78,27 @@ jobs:
 
       - name: Run Backend Verification Suite (Regression & Isolation Guard)
         run: |
+          set -o pipefail
+          LOG_FILE="/tmp/ula_ci_verify.log"
+          : > "$LOG_FILE"
+          FAIL_RC=0
           python -m unittest \
             backend/tests/test_scalability_and_retention.py \
             backend/tests/test_security_and_wsgi.py \
             backend/tests/test_universal_learning_and_kmp.py \
-            backend/tests/test_multi_source_and_teacher.py -v
-          python -m unittest backend/tests/test_backend.py \
-            -k test_01 -k test_02 -k test_03 -k test_05 -k test_06 \
-            -k test_25 -k test_26 -k test_27 -k test_28 -k test_29 \
-            -k test_30 -k test_31 -k test_32 -k test_33 -k test_34 -k test_35 -k test_36 -k test_37 -v
+            backend/tests/test_multi_source_and_teacher.py \
+            backend/tests/test_rust_native_bridge.py -v 2>&1 | tee -a "$LOG_FILE" || FAIL_RC=$?
+          if [ "$FAIL_RC" -eq 0 ]; then
+            python -m unittest backend/tests/test_backend.py \
+              -k test_01 -k test_02 -k test_03 -k test_05 -k test_06 \
+              -k test_25 -k test_26 -k test_27 -k test_28 -k test_29 \
+              -k test_30 -k test_31 -k test_32 -k test_33 -k test_34 -k test_35 -k test_36 -k test_37 -v 2>&1 | tee -a "$LOG_FILE" || FAIL_RC=$?
+          fi
+          if [ "$FAIL_RC" -ne 0 ]; then
+            SUMMARY=$(grep -E "^(FAIL|ERROR|AssertionError|KeyError|TypeError|ValueError|ModuleNotFoundError):" "$LOG_FILE" | head -n 12 | tr '\n' ' ')
+            echo "::error title=Backend Verification Failed::$SUMMARY"
+            exit "$FAIL_RC"
+          fi
 
       - name: Check for verified knowledge updates
         id: changes
