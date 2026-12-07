@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import gzip
 import html
+import http.client
 import json
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from typing import Any, Callable
 
 _PROMPT_INJECTION_RE = re.compile(
@@ -100,7 +102,16 @@ class MultiSourceKnowledgeHarvester:
                 if resp.headers.get("Content-Encoding", "").lower() == "gzip":
                     raw = gzip.decompress(raw)
                 return json.loads(raw.decode("utf-8", errors="ignore"))
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError, OSError):
+        except (
+            urllib.error.URLError,
+            urllib.error.HTTPError,
+            http.client.HTTPException,
+            TimeoutError,
+            EOFError,
+            zlib.error,
+            json.JSONDecodeError,
+            OSError,
+        ):
             return None
 
     def _get_text(self, url: str, max_bytes: int = 240_000) -> str | None:
@@ -121,7 +132,15 @@ class MultiSourceKnowledgeHarvester:
                 if resp.headers.get("Content-Encoding", "").lower() == "gzip":
                     raw = gzip.decompress(raw)
                 return raw.decode("utf-8", errors="ignore")
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError):
+        except (
+            urllib.error.URLError,
+            urllib.error.HTTPError,
+            http.client.HTTPException,
+            TimeoutError,
+            EOFError,
+            zlib.error,
+            OSError,
+        ):
             return None
 
     def _rotate_slice(self, items: list[Any], count: int) -> list[Any]:

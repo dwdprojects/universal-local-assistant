@@ -16,6 +16,7 @@ Keamanan & Anti-Halusinasi:
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -139,7 +140,14 @@ class VerifiedTeacherSynthesizer:
                 if getattr(resp, "status", 200) >= 400:
                     return None
                 return json.loads(resp.read().decode("utf-8", errors="ignore"))
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError, OSError):
+        except (
+            urllib.error.URLError,
+            urllib.error.HTTPError,
+            http.client.HTTPException,
+            TimeoutError,
+            json.JSONDecodeError,
+            OSError,
+        ):
             return None
 
     def _call_teacher(self, system_prompt: str, user_prompt: str, max_tokens: int = 900) -> str:

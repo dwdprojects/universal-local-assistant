@@ -20,6 +20,7 @@ Keamanan & Anti-Poisoning:
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import re
@@ -249,7 +250,14 @@ class OpenSourceKnowledgeHarvester:
                 if resp.status != 200:
                     return None
                 return json.loads(resp.read().decode("utf-8", errors="ignore"))
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError, OSError):
+        except (
+            urllib.error.URLError,
+            urllib.error.HTTPError,
+            http.client.HTTPException,
+            TimeoutError,
+            json.JSONDecodeError,
+            OSError,
+        ):
             return None
 
     def _is_license_allowed(self, spdx_id: str | None) -> bool:

@@ -2128,7 +2128,7 @@ class UniversalAssistantBackendTest(unittest.TestCase):
             verified=True,
         )
         remote_payload = {
-            "languages": {"zig": {"display_name": "Zig", "file_ext": ".zig"}},
+            "languages": {"demo_remote_lang": {"display_name": "DemoRemoteLang", "file_ext": ".drl"}},
             "entries": [
                 {
                     "id": local_custom["id"],
@@ -2167,7 +2167,7 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         self.assertIn("oss_remote_new_verified_01", m_res["added_ids"])
         self.assertNotIn("remote_unverified_blocked", m_res["added_ids"])
         self.assertEqual(m_res["skipped_unverified"], 1)
-        self.assertIn("zig", m_res["added_languages"])
+        self.assertIn("demo_remote_lang", m_res["added_languages"])
         # Pastikan entri self_learned lokal user tetap utuh 100%!
         preserved = next(e for e in kb.get_all_entries() if e["id"] == local_custom["id"])
         self.assertEqual(preserved["answer"], "Versi lokal pribadi yang diajarkan user.")
@@ -2687,21 +2687,21 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         self.assertNotIn("official_pypi_demo_pkg_1_0_0", all_ids)
         self.assertIn("official_pypi_demo_pkg_2_0_0", all_ids)
 
-        # 3. Batas retensi per bahasa: cap 25 untuk zig -> evict OSS terlama, sementara self_learned user 100% aman!
+        # 3. Batas retensi per bahasa: cap 22 untuk bahasa sintetis terisolasi -> evict OSS terlama, sementara self_learned user 100% aman!
         user_entry = kb.add_entry(
-            question="cara alloc arena di zig",
+            question="cara alloc arena di demo_cap_lang",
             answer="Gunakan std.heap.ArenaAllocator.",
-            language="zig",
+            language="demo_cap_lang",
             tags=["self_learned"],
         )
         bulk_oss = [
             {
-                "id": f"oss_gh_zig_org_repo_{i}",
-                "language": "zig",
+                "id": f"oss_gh_demo_cap_lang_org_repo_{i}",
+                "language": "demo_cap_lang",
                 "intent": "general_qa",
-                "keywords": ["zig", f"repo{i}"],
-                "question_examples": [f"contoh zig repo {i}"],
-                "answer": f"Pola Zig #{i}.",
+                "keywords": ["demo_cap_lang", f"repo{i}"],
+                "question_examples": [f"contoh demo_cap_lang repo {i}"],
+                "answer": f"Pola DemoCapLang #{i}.",
                 "code_snippet": "",
                 "tags": ["oss_github", "continuous_learned"],
                 "verified": True,
@@ -2711,7 +2711,7 @@ class UniversalAssistantBackendTest(unittest.TestCase):
         ]
         cap_res = kb.upsert_entries(bulk_oss, max_per_language=22)
         self.assertEqual(len(cap_res["evicted_ids"]), 8)
-        self.assertEqual(cap_res["shard_stats"]["shards_by_language"]["zig"], 22)
+        self.assertEqual(cap_res["shard_stats"]["shards_by_language"]["demo_cap_lang"], 22)
         reloaded = KnowledgeBase(self.kb_copy)
         reloaded_ids = {str(e.get("id") or "") for e in reloaded.get_all_entries()}
         self.assertIn(user_entry["id"], reloaded_ids)
