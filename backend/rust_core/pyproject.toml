@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "ula-rust-core"
+version = "0.1.0"
+description = "Native Rust acceleration core (BM25 + parallel workspace symbol & code search) for Universal Local Coding Assistant"
+requires-python = ">=3.10"
+
+[tool.maturin]
+module-name = "ula_rust_core"
+features = ["extension-module"]
+strip = true

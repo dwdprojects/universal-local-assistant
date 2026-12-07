@@ -28,6 +28,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 from accuracy.query_expansion import expand_query_acronyms
 from db_manager import IndexDatabase
 from knowledge_base import GENERIC_QUERY_STOPWORDS, KnowledgeBase
+from native_bridge import create_rust_bm25
 
 
 _LANG_AND_FILLER_TOKENS: set[str] = {
@@ -131,18 +132,39 @@ class RetrievedEvidence:
 
 
 class _BM25Index:
-    """Indeks Okapi BM25 berbasis Inverted Posting List murni Python (O(df) per term)."""
+    """Indeks Okapi BM25 berbasis Inverted Posting List (akselerasi native Rust PyO3 + fallback Python)."""
 
-    def __init__(self, k1: float = 1.5, b: float = 0.75) -> None:
+    def __init__(self, k1: float = 1.5, b: float = 0.75, *, force_python: bool = False) -> None:
         self.k1 = k1
         self.b = b
+        self._rust = None if force_python else create_rust_bm25(k1, b)
         self.doc_freqs: Counter[str] = Counter()
-        self.postings: dict[str, list[tuple[int, int]]] = {}
+        self._py_postings: dict[str, list[tuple[int, int]]] = {}
         self.doc_lens: list[int] = []
         self.avg_dl: float = 1.0
         self.n_docs: int = 0
 
+    @property
+    def using_rust(self) -> bool:
+        return self._rust is not None
+
+    @property
+    def postings(self) -> dict[str, list[tuple[int, int]]]:
+        if self._rust is not None:
+            return dict(self._rust.postings_map())
+        return self._py_postings
+
+    @postings.setter
+    def postings(self, value: dict[str, list[tuple[int, int]]]) -> None:
+        self._py_postings = value
+
     def fit(self, corpus: list[str]) -> None:
+        if self._rust is not None:
+            self._rust.fit(corpus)
+            self.n_docs = int(self._rust.n_docs)
+            self.avg_dl = float(self._rust.avg_dl)
+            return
+
         self.doc_freqs.clear()
         postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
         doc_lens: list[int] = []
@@ -153,7 +175,7 @@ class _BM25Index:
             for term, freq in tf.items():
                 self.doc_freqs[term] += 1
                 postings[term].append((idx, freq))
-        self.postings = dict(postings)
+        self._py_postings = dict(postings)
         self.doc_lens = doc_lens
         self.n_docs = len(corpus)
         self.avg_dl = (sum(self.doc_lens) / self.n_docs) if self.n_docs else 1.0
@@ -165,12 +187,15 @@ class _BM25Index:
         q_toks = _topic_tokens(query)
         if not q_toks:
             return {}
+        if self._rust is not None:
+            return dict(self._rust.score_sparse_tokens(q_toks))
+
         scores: dict[int, float] = {}
         avg_dl = max(1.0, self.avg_dl)
         k1 = self.k1
         b = self.b
         for term in q_toks:
-            posting = self.postings.get(term)
+            posting = self._py_postings.get(term)
             if not posting:
                 continue
             df = len(posting)
@@ -188,6 +213,12 @@ class _BM25Index:
     def score_all(self, query: str) -> list[float]:
         if self.n_docs == 0:
             return []
+        if self._rust is not None:
+            q_toks = _topic_tokens(query)
+            if not q_toks:
+                return [0.0] * self.n_docs
+            return list(self._rust.score_all_tokens(q_toks))
+
         sparse = self.score_sparse(query)
         if not sparse:
             return [0.0] * self.n_docs

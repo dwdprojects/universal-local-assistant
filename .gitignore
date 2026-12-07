@@ -43,6 +43,11 @@ npm-debug.log*
 *.pem
 *.key
 
+# Rust native core build artifacts
+backend/rust_core/target/
+*.so
+*.pyd
+
 # File sampah OS & editor
 .DS_Store
 Thumbs.db

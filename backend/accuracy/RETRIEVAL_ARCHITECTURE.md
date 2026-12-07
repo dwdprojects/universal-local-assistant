@@ -13,8 +13,9 @@ Dokumen ini menjelaskan cara kerja mesin pencarian hibrida (`HybridRetriever`), 
    - Fungsi `expand_search_query_for_web()` juga dipakai oleh [online_docs.py](file:///home/dwddiki/Documents/Programming/Python/DWD%20AI/universal-local-assistant/backend/online_docs.py) agar pencarian web untuk `"KMP di kotlin"` mengarah ke **Kotlin Multiplatform**, bukan algoritma *Knuth-Morris-Pratt*.
 1. **Stage 0 — Exact Symbol Lookup (`_query_exact_symbols`)**
    - Mencari nama simbol persis (*case-insensitive*) di tabel `symbols` SQLite hasil `Local Knowledge Sync` (otoritas tertinggi `1.25x`).
-2. **Stage 1 — Fast Candidate Recall (`_BM25Index` + Sparse TF-IDF)**
+2. **Stage 1 — Fast Candidate Recall (`_BM25Index` Native Rust PyO3 + Sparse TF-IDF)**
    - `_BM25Index` menggunakan **Inverted Posting List** (`term -> [(doc_idx, tf)]`) sehingga kompleksitas query hanya proporsional terhadap dokumen yang benar-benar memuat kata kunci (`O(sum(df))`), bukan memindai seluruh korpus.
+   - Secara otomatis mendelegasikan `fit()` dan `score_*()` ke akselerator native Rust **`ula_rust_core.RustBM25Index`** ([bm25.rs](file:///home/dwddiki/Documents/Programming/Python/DWD%20AI/universal-local-assistant/backend/rust_core/src/bm25.rs), melepas GIL Python) melalui [native_bridge.py](file:///home/dwddiki/Documents/Programming/Python/DWD%20AI/universal-local-assistant/backend/native_bridge.py), dan otomatis jatuh ke implementasi pure-Python identik bila modul Rust belum di-compile.
    - `TfidfVectorizer` menghitung *cosine similarity* sparse tervektorisasi pada seluruh korpus.
    - Bila total dokumen `> candidate_pool_size` (default `120`), sistem mengambil gabungan top-60 BM25 + top-60 TF-IDF.
    - **Safety-net typo**: jika recall exact/sparse menghasilkan `< 20` kandidat (misalnya query banyak salah ketik), sistem menambahkan kandidat berbahasa sama hingga batas pool agar fuzzy tetap menangkap typo.

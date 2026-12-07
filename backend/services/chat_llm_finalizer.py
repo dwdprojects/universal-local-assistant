@@ -13,7 +13,7 @@ from local_llm_client import is_casual_conversation, pick_fast_cpu_helper_model
 from remote_llm_client import probe_local_llm_providers
 from services.chat_mention_resolver import LOCAL_IMAGE_OR_FILE_QUESTION_RE
 from services.proposal_builder import build_proposed_change
-from services.workspace_snapshot import build_workspace_snapshot
+from services.workspace_snapshot import build_workspace_snapshot, search_workspace_context
 
 _AUTO_FAST_INTENTS = frozenset(
     {
@@ -243,6 +243,14 @@ def finalize_and_record(
             ws_snap = build_workspace_snapshot(effective_context)
             if ws_snap:
                 rag_parts.append(ws_snap)
+            if not selected_snippets and not primary_attached:
+                ws_hits = search_workspace_context(
+                    effective_context,
+                    safe_message_for_memory or effective_query,
+                    max_hits=3 if is_cpu_tier else 5,
+                )
+                if ws_hits:
+                    rag_parts.append(ws_hits)
             stored_versions = version_tracker.get_stored_versions()
             if stored_versions:
                 ver_line = ", ".join(f"{v['tool_name']} {v['version']}" for v in stored_versions.values())

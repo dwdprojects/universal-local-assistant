@@ -13,6 +13,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from native_bridge import scan_workspace_symbols, search_workspace_code
+
 _CACHE: dict[str, tuple[float, str]] = {}
 _CACHE_TTL_SECONDS = 15.0
 
@@ -94,7 +96,13 @@ def build_workspace_snapshot(context: dict[str, Any] | None) -> str:
                 except OSError:
                     pass
                 listing = ", ".join((top_dirs[:3] + top_files[:6])[:7])
-                base_summary = f"Workspace Aktif: `{root.name}` ({stack})" + (f" | Isi: {listing}" if listing else "")
+                syms = scan_workspace_symbols(root, max_files=400, max_symbols=40)
+                sym_note = f" | {len(syms)}+ simbol terindeks" if syms else ""
+                base_summary = (
+                    f"Workspace Aktif: `{root.name}` ({stack})"
+                    + (f" | Isi: {listing}" if listing else "")
+                    + sym_note
+                )
                 _CACHE[ws_raw] = (now, base_summary)
 
     parts: list[str] = []
@@ -102,5 +110,27 @@ def build_workspace_snapshot(context: dict[str, Any] | None) -> str:
         parts.append(base_summary)
     if active_name:
         parts.append(f"Tab Editor Aktif: `{active_name}`" + (f" ({active_lang})" if active_lang else ""))
-    return " | ".join(parts)[:320]
+    return " | ".join(parts)[:340]
+
+
+def search_workspace_context(
+    context: dict[str, Any] | None,
+    query: str,
+    *,
+    max_hits: int = 4,
+) -> str:
+    """Mencari definisi simbol/kode relevan lintas file workspace (akselerasi paralel Rust Rayon)."""
+    if not isinstance(context, dict) or not (query or "").strip():
+        return ""
+    ws_raw = str(context.get("workspacePath") or context.get("workspace_path") or "").strip()
+    if not ws_raw or not Path(ws_raw).is_dir():
+        return ""
+    hits = search_workspace_code(ws_raw, query, max_files=1200, max_hits=max_hits)
+    if not hits:
+        return ""
+    lines = ["Referensi Kode Lintas-File Workspace (Rust/Local Search):"]
+    for h in hits:
+        tag = "[simbol] " if h.get("is_symbol") else ""
+        lines.append(f"- `{h['file']}#L{h['line']}` {tag}`{h['snippet'][:110]}`")
+    return "\n".join(lines)[:700]
 

@@ -1,0 +1,26 @@
+[package]
+name = "ula_rust_core"
+version = "0.1.0"
+edition = "2021"
+description = "Native Rust acceleration core (BM25 inverted index + parallel workspace symbol/code search) for Universal Local Coding Assistant"
+license = "MIT"
+
+[lib]
+name = "ula_rust_core"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Best practice PyO3: `pyo3` hanya aktif saat Maturin membangun ekstensi Python (`extension-module`),
+# sehingga `cargo test` murni Rust berjalan di mesin/CI mana pun tanpa perlu paket `python3-dev`.
+default = []
+extension-module = ["dep:pyo3", "pyo3/extension-module"]
+
+[dependencies]
+pyo3 = { version = "0.23", features = ["abi3-py310"], optional = true }
+rayon = "1.10"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

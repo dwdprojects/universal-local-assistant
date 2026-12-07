@@ -9,6 +9,7 @@ from typing import Any
 from flask import Blueprint, jsonify, request
 from jinja2 import TemplateNotFound
 
+from native_bridge import get_native_engine_info, scan_workspace_symbols, search_workspace_code
 from remote_llm_client import probe_local_llm_providers
 from routes import get_ula
 
@@ -59,6 +60,40 @@ def health() -> Any:
                 "ocr_available": ula["image_analyzer"].is_ocr_available(),
             },
             "browser_agent": ula["browser_agent"].get_capabilities(),
+            "native_engine": get_native_engine_info(),
+        }
+    )
+
+
+@core_bp.post("/workspace/search")
+def workspace_search() -> Any:
+    """Pencarian kode & simbol lintas file workspace berkecepatan native Rust (fallback Python)."""
+    payload = request.get_json(silent=True) or {}
+    ws_path = str(payload.get("workspace_path") or payload.get("workspacePath") or "").strip()
+    query = str(payload.get("query") or "").strip()
+    max_hits = max(1, min(int(payload.get("max_hits") or 10), 30))
+    if not ws_path or not Path(ws_path).is_dir():
+        return jsonify({"status": "error", "error": "Folder workspace tidak ditemukan."}), 400
+    t0 = time.perf_counter()
+    if query:
+        hits = search_workspace_code(ws_path, query, max_hits=max_hits)
+        return jsonify(
+            {
+                "status": "ok",
+                "mode": "code_search",
+                "engine": get_native_engine_info()["backend"],
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "hits": hits,
+            }
+        )
+    symbols = scan_workspace_symbols(ws_path, max_symbols=max(10, min(int(payload.get("max_symbols") or 80), 300)))
+    return jsonify(
+        {
+            "status": "ok",
+            "mode": "symbols",
+            "engine": get_native_engine_info()["backend"],
+            "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "symbols": symbols,
         }
     )
 
