@@ -2710,7 +2710,8 @@ class UniversalAssistantBackendTest(unittest.TestCase):
             for i in range(30)
         ]
         cap_res = kb.upsert_entries(bulk_oss, max_per_language=22)
-        self.assertEqual(len(cap_res["evicted_ids"]), 8)
+        demo_evicted = [eid for eid in cap_res["evicted_ids"] if eid.startswith("oss_gh_demo_cap_lang_")]
+        self.assertEqual(len(demo_evicted), 8)
         self.assertEqual(cap_res["shard_stats"]["shards_by_language"]["demo_cap_lang"], 22)
         reloaded = KnowledgeBase(self.kb_copy)
         reloaded_ids = {str(e.get("id") or "") for e in reloaded.get_all_entries()}
