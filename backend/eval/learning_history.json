@@ -1575,5 +1575,66 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-10T02:08:00.174987+00:00",
+    "promoted_count": 2,
+    "promoted_ids": [
+      "oss_gh_typescript_open_telemetry_opentelemetry_js",
+      "official_packagist_guzzlehttp_guzzle_8_6_5"
+    ],
+    "replaced_ids": [
+      "official_packagist_guzzlehttp_guzzle_8_6_5"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "php",
+      "typescript"
+    ],
+    "sources": [
+      "GitHub OSS: open-telemetry/opentelemetry-js (Apache-2.0) - https://github.com/open-telemetry/opentelemetry-js",
+      "Official Packagist: guzzlehttp/guzzle 8.6.5 (https://packagist.org/packages/guzzlehttp/guzzle)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0652,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 220,
+    "total_languages": 21,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 2,
+      "csharp": 2,
+      "css": 3,
+      "dart": 20,
+      "docker": 9,
+      "elixir": 4,
+      "general": 11,
+      "go": 7,
+      "html": 2,
+      "java": 1,
+      "javascript": 22,
+      "kotlin": 13,
+      "php": 12,
+      "python": 17,
+      "ruby": 7,
+      "rust": 10,
+      "sql": 11,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 19
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
