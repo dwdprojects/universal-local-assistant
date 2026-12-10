@@ -598,6 +598,18 @@
         "sveltekit"
       ],
       "comment_prefix": "//"
+    },
+    "zig": {
+      "display_name": "Zig",
+      "file_ext": ".zig",
+      "run_cmd": "zig run {file}",
+      "project_cmd": "zig init",
+      "keywords": [
+        "zig",
+        "comptime",
+        "allocator"
+      ],
+      "comment_prefix": "//"
     }
   },
   "topics": {

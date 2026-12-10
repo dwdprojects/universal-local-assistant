@@ -1636,5 +1636,90 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-10T21:47:52.119636+00:00",
+    "promoted_count": 10,
+    "promoted_ids": [
+      "so_python_70351360_keep_getting_307_temporary_redir",
+      "so_python_63872924_how_can_i_send_an_http_request_f",
+      "so_python_12578908_separation_of_business_logic_and",
+      "so_typescript_33535879_how_to_run_typescript_files_from",
+      "so_typescript_17380845_how_do_i_convert_a_string_to_enu",
+      "oss_gh_elixir_elixirs_faker",
+      "oss_gh_zig_capy_ui_capy",
+      "official_pypi_fastapi_0_167_0",
+      "official_packagist_guzzlehttp_guzzle_8_7_0",
+      "official_packagist_symfony_console_v8_2_1"
+    ],
+    "replaced_ids": [
+      "official_pypi_fastapi_0_167_0",
+      "official_packagist_guzzlehttp_guzzle_8_7_0",
+      "official_packagist_symfony_console_v8_2_1"
+    ],
+    "newly_registered_languages": [
+      "zig"
+    ],
+    "languages_covered": [
+      "elixir",
+      "php",
+      "python",
+      "typescript",
+      "zig"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (69 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/70351360/keep-getting-307-temporary-redirect-before-returning-status-200-hosted-on-fast",
+      "StackOverflow Accepted Answer (64 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/63872924/how-can-i-send-an-http-request-from-my-fastapi-app-to-another-site-api",
+      "StackOverflow Accepted Answer (617 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/12578908/separation-of-business-logic-and-data-access-in-django",
+      "StackOverflow Accepted Answer (831 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/33535879/how-to-run-typescript-files-from-command-line",
+      "StackOverflow Accepted Answer (829 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/17380845/how-do-i-convert-a-string-to-enum-in-typescript",
+      "GitHub OSS: elixirs/faker (MIT) - https://github.com/elixirs/faker",
+      "GitHub OSS: capy-ui/capy (MPL-2.0) - https://github.com/capy-ui/capy",
+      "Official PyPI: fastapi 0.167.0 (https://pypi.org/project/fastapi/)",
+      "Official Packagist: guzzlehttp/guzzle 8.7.0 (https://packagist.org/packages/guzzlehttp/guzzle)",
+      "Official Packagist: symfony/console v8.2.1 (https://packagist.org/packages/symfony/console)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0652,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 227,
+    "total_languages": 22,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 2,
+      "csharp": 2,
+      "css": 3,
+      "dart": 20,
+      "docker": 9,
+      "elixir": 5,
+      "general": 11,
+      "go": 7,
+      "html": 2,
+      "java": 1,
+      "javascript": 22,
+      "kotlin": 13,
+      "php": 12,
+      "python": 20,
+      "ruby": 7,
+      "rust": 10,
+      "sql": 11,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 21,
+      "zig": 1
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
