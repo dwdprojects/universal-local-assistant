@@ -610,6 +610,16 @@
         "allocator"
       ],
       "comment_prefix": "//"
+    },
+    "powershell": {
+      "display_name": "Powershell",
+      "file_ext": ".powershell",
+      "run_cmd": "",
+      "project_cmd": "",
+      "keywords": [
+        "powershell"
+      ],
+      "comment_prefix": "//"
     }
   },
   "topics": {

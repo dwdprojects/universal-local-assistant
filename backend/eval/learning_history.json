@@ -1790,5 +1790,99 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-12T09:04:13.926643+00:00",
+    "promoted_count": 12,
+    "promoted_ids": [
+      "so_php_18236294_how_do_i_get_the_query_builder_t",
+      "so_go_1760757_how_to_efficiently_concatenate_s",
+      "so_rust_25106554_why_doesn_t_println_work_in_rust",
+      "oss_gh_cpp_qinguoyi_tinywebserver",
+      "oss_gh_ruby_ankane_searchkick",
+      "oss_gh_ruby_norman_friendly_id",
+      "oss_gh_python_ccxt_ccxt",
+      "oss_gh_powershell_psmux_psmux",
+      "official_rel_python_fastapi_0_168_0",
+      "official_pypi_fastapi_0_168_0",
+      "official_npm_prisma_8_0_0_rc_43",
+      "official_crates_tokio_1_54_2"
+    ],
+    "replaced_ids": [
+      "official_rel_python_fastapi_0_168_0",
+      "official_pypi_fastapi_0_168_0",
+      "official_npm_prisma_8_0_0_rc_43",
+      "official_crates_tokio_1_54_2"
+    ],
+    "newly_registered_languages": [
+      "powershell"
+    ],
+    "languages_covered": [
+      "cpp",
+      "go",
+      "javascript",
+      "php",
+      "powershell",
+      "python",
+      "ruby",
+      "rust"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (879 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/18236294/how-do-i-get-the-query-builder-to-output-its-raw-sql-query-as-a-string",
+      "StackOverflow Accepted Answer (1022 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/1760757/how-to-efficiently-concatenate-strings-in-go",
+      "StackOverflow Accepted Answer (685 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/25106554/why-doesnt-println-work-in-rust-unit-tests",
+      "GitHub OSS: qinguoyi/TinyWebServer (Apache-2.0) - https://github.com/qinguoyi/TinyWebServer",
+      "GitHub OSS: ankane/searchkick (MIT) - https://github.com/ankane/searchkick",
+      "GitHub OSS: norman/friendly_id (MIT) - https://github.com/norman/friendly_id",
+      "GitHub OSS: ccxt/ccxt (MIT) - https://github.com/ccxt/ccxt",
+      "GitHub OSS: psmux/psmux (MIT) - https://github.com/psmux/psmux",
+      "Official Release: FastAPI Official 0.168.0 (https://github.com/fastapi/fastapi/releases/tag/0.168.0)",
+      "Official PyPI: fastapi 0.168.0 (https://pypi.org/project/fastapi/)",
+      "Official npm: prisma 8.0.0-rc.43 (https://www.npmjs.com/package/prisma)",
+      "Official crates.io: tokio 1.54.2 (https://crates.io/crates/tokio)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0653,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 241,
+    "total_languages": 23,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 22,
+      "docker": 9,
+      "elixir": 5,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 1,
+      "javascript": 22,
+      "kotlin": 15,
+      "php": 13,
+      "powershell": 1,
+      "python": 21,
+      "ruby": 9,
+      "rust": 11,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 21,
+      "zig": 1
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
