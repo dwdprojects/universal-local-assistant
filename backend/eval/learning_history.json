@@ -1884,5 +1884,79 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-13T03:43:53.268735+00:00",
+    "promoted_count": 8,
+    "promoted_ids": [
+      "so_python_1118183_how_to_debug_in_django_the_good_",
+      "so_typescript_51439843_unknown_vs_any",
+      "so_typescript_57086672_element_implicitly_has_an_any_ty",
+      "so_typescript_49411796_how_do_i_detect_whether_i_am_on_",
+      "so_typescript_62967958_what_is_the_difference_between_n",
+      "oss_gh_dart_ariedov_flutter_snaplist",
+      "oss_gh_python_fastapi_sqlmodel",
+      "oss_gh_typescript_sairyss_domain_driven_hexagon"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "dart",
+      "python",
+      "typescript"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (662 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/1118183/how-to-debug-in-django-the-good-way",
+      "StackOverflow Accepted Answer (900 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/51439843/unknown-vs-any",
+      "StackOverflow Accepted Answer (889 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/57086672/element-implicitly-has-an-any-type-because-expression-of-type-string-cant-b",
+      "StackOverflow Accepted Answer (166 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/49411796/how-do-i-detect-whether-i-am-on-server-on-client-in-next-js",
+      "StackOverflow Accepted Answer (163 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/62967958/what-is-the-difference-between-next-js-and-create-react-app",
+      "GitHub OSS: ariedov/flutter_snaplist (MIT) - https://github.com/ariedov/flutter_snaplist",
+      "GitHub OSS: fastapi/sqlmodel (MIT) - https://github.com/fastapi/sqlmodel",
+      "GitHub OSS: Sairyss/domain-driven-hexagon (MIT) - https://github.com/Sairyss/domain-driven-hexagon"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0653,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 249,
+    "total_languages": 23,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 5,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 1,
+      "javascript": 22,
+      "kotlin": 15,
+      "php": 13,
+      "powershell": 1,
+      "python": 23,
+      "ruby": 9,
+      "rust": 11,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 26,
+      "zig": 1
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
