@@ -2018,5 +2018,72 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-14T11:57:13.187822+00:00",
+    "promoted_count": 4,
+    "promoted_ids": [
+      "so_javascript_2496710_writing_to_files_in_node_js",
+      "so_php_27095090_laravel_checking_if_a_record_exi",
+      "so_php_21084833_get_the_last_inserted_id_using_l",
+      "official_npm_vite_8_4_3"
+    ],
+    "replaced_ids": [
+      "official_npm_vite_8_4_3"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "javascript",
+      "php"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (2128 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/2496710/writing-to-files-in-node-js",
+      "StackOverflow Accepted Answer (414 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/27095090/laravel-checking-if-a-record-exists",
+      "StackOverflow Accepted Answer (412 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/21084833/get-the-last-inserted-id-using-laravel-eloquent",
+      "Official npm: vite 8.4.3 (https://www.npmjs.com/package/vite)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0653,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 254,
+    "total_languages": 23,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 5,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 1,
+      "javascript": 23,
+      "kotlin": 17,
+      "php": 15,
+      "powershell": 1,
+      "python": 23,
+      "ruby": 9,
+      "rust": 11,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 26,
+      "zig": 1
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
