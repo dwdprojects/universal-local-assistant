@@ -2085,5 +2085,81 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-15T09:27:35.142958+00:00",
+    "promoted_count": 6,
+    "promoted_ids": [
+      "so_javascript_44206782_do_i_commit_the_package_lock_jso",
+      "so_javascript_5266152_how_to_exit_in_node_js",
+      "official_rel_python_fastapi_0_168_1",
+      "official_rel_typescript_next_js_v16_5_1",
+      "official_pubdev_go_router_18_2_1",
+      "official_pypi_fastapi_0_168_1"
+    ],
+    "replaced_ids": [
+      "official_rel_python_fastapi_0_168_1",
+      "official_rel_typescript_next_js_v16_5_1",
+      "official_pubdev_go_router_18_2_1",
+      "official_pypi_fastapi_0_168_1"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "dart",
+      "javascript",
+      "python",
+      "typescript"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (2549 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/44206782/do-i-commit-the-package-lock-json-file-created-by-npm-5",
+      "StackOverflow Accepted Answer (2374 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/5266152/how-to-exit-in-node-js",
+      "Official Release: FastAPI Official 0.168.1 (https://github.com/fastapi/fastapi/releases/tag/0.168.1)",
+      "Official Release: Next.js Official v16.5.1 (https://github.com/vercel/next.js/releases/tag/v16.5.1)",
+      "Official pub.dev: go_router 18.2.1 (https://pub.dev/packages/go_router)",
+      "Official PyPI: fastapi 0.168.1 (https://pypi.org/project/fastapi/)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0653,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 256,
+    "total_languages": 23,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 5,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 1,
+      "javascript": 25,
+      "kotlin": 17,
+      "php": 15,
+      "powershell": 1,
+      "python": 23,
+      "ruby": 9,
+      "rust": 11,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 26,
+      "zig": 1
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
