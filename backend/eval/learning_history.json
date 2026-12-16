@@ -2161,5 +2161,91 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-16T05:29:38.358005+00:00",
+    "promoted_count": 10,
+    "promoted_ids": [
+      "so_kotlin_70890575_flutter_android_your_build_is_cu",
+      "so_kotlin_75256272_kotlin_multiplatform_mobile_targ",
+      "so_kotlin_58743541_how_to_get_context_in_jetpack_co",
+      "so_kotlin_63875411_type_state_list_user_has_no_meth",
+      "so_python_55873174_how_do_i_return_an_image_in_fast",
+      "official_rel_typescript_next_js_v16_5_2",
+      "official_npm_vite_8_4_4",
+      "official_npm_next_16_5_2",
+      "official_packagist_laravel_framework_v13_47_0",
+      "official_packagist_guzzlehttp_guzzle_8_8_0"
+    ],
+    "replaced_ids": [
+      "official_rel_typescript_next_js_v16_5_2",
+      "official_npm_vite_8_4_4",
+      "official_npm_next_16_5_2",
+      "official_packagist_laravel_framework_v13_47_0",
+      "official_packagist_guzzlehttp_guzzle_8_8_0"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "javascript",
+      "kotlin",
+      "php",
+      "python",
+      "typescript"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (136 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/70890575/flutter-android-your-build-is-currently-configured-to-use-java-17-0-2-and-gra",
+      "StackOverflow Accepted Answer (46 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/75256272/kotlin-multiplatform-mobile-targetsdk-deprecated",
+      "StackOverflow Accepted Answer (227 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/58743541/how-to-get-context-in-jetpack-compose",
+      "StackOverflow Accepted Answer (211 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/63875411/type-statelistuser-has-no-method-getvaluenothing-kproperty-and-t",
+      "StackOverflow Accepted Answer (126 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/55873174/how-do-i-return-an-image-in-fastapi",
+      "Official Release: Next.js Official v16.5.2 (https://github.com/vercel/next.js/releases/tag/v16.5.2)",
+      "Official npm: vite 8.4.4 (https://www.npmjs.com/package/vite)",
+      "Official npm: next 16.5.2 (https://www.npmjs.com/package/next)",
+      "Official Packagist: laravel/framework v13.47.0 (https://packagist.org/packages/laravel/framework)",
+      "Official Packagist: guzzlehttp/guzzle 8.8.0 (https://packagist.org/packages/guzzlehttp/guzzle)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0653,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 261,
+    "total_languages": 23,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 5,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 1,
+      "javascript": 25,
+      "kotlin": 21,
+      "php": 15,
+      "powershell": 1,
+      "python": 24,
+      "ruby": 9,
+      "rust": 11,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 26,
+      "zig": 1
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
