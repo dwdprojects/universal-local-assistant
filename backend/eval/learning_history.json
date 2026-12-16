@@ -2247,5 +2247,78 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-16T16:37:06.159917+00:00",
+    "promoted_count": 6,
+    "promoted_ids": [
+      "so_php_44839648_no_application_encryption_key_ha",
+      "so_php_29253979_displaying_html_with_blade_shows",
+      "oss_gh_java_langchain4j_langchain4j",
+      "oss_gh_typescript_vanilagy_mediabunny",
+      "official_packagist_laravel_framework_v13_48_0",
+      "official_packagist_symfony_console_v8_2_2"
+    ],
+    "replaced_ids": [
+      "official_packagist_laravel_framework_v13_48_0",
+      "official_packagist_symfony_console_v8_2_2"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "java",
+      "php",
+      "typescript"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (459 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/44839648/no-application-encryption-key-has-been-specified",
+      "StackOverflow Accepted Answer (438 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/29253979/displaying-html-with-blade-shows-the-html-code",
+      "GitHub OSS: langchain4j/langchain4j (Apache-2.0) - https://github.com/langchain4j/langchain4j",
+      "GitHub OSS: Vanilagy/mediabunny (MPL-2.0) - https://github.com/Vanilagy/mediabunny",
+      "Official Packagist: laravel/framework v13.48.0 (https://packagist.org/packages/laravel/framework)",
+      "Official Packagist: symfony/console v8.2.2 (https://packagist.org/packages/symfony/console)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0653,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 265,
+    "total_languages": 23,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 5,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 2,
+      "javascript": 25,
+      "kotlin": 21,
+      "php": 17,
+      "powershell": 1,
+      "python": 24,
+      "ruby": 9,
+      "rust": 11,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 27,
+      "zig": 1
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
