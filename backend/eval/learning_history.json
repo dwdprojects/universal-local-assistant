@@ -2320,5 +2320,74 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-16T23:42:35.563856+00:00",
+    "promoted_count": 4,
+    "promoted_ids": [
+      "so_rust_26643688_how_do_i_split_a_string_in_rust",
+      "so_rust_29008127_why_are_rust_executables_so_huge",
+      "official_rel_php_framework_v13_48_0",
+      "official_pubdev_flutter_bloc_9_1_4"
+    ],
+    "replaced_ids": [
+      "official_rel_php_framework_v13_48_0",
+      "official_pubdev_flutter_bloc_9_1_4"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "dart",
+      "php",
+      "rust"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (409 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/26643688/how-do-i-split-a-string-in-rust",
+      "StackOverflow Accepted Answer (398 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/29008127/why-are-rust-executables-so-huge",
+      "Official Release: Laravel Official v13.48.0 (https://github.com/laravel/framework/releases/tag/v13.48.0)",
+      "Official pub.dev: flutter_bloc 9.1.4 (https://pub.dev/packages/flutter_bloc)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0653,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 267,
+    "total_languages": 23,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 5,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 2,
+      "javascript": 25,
+      "kotlin": 21,
+      "php": 17,
+      "powershell": 1,
+      "python": 24,
+      "ruby": 9,
+      "rust": 13,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 27,
+      "zig": 1
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
