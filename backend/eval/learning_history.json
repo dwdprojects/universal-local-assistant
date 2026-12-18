@@ -2721,5 +2721,74 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-18T17:15:16.356485+00:00",
+    "promoted_count": 6,
+    "promoted_ids": [
+      "so_typescript_37233735_interfaces_vs_types_in_typescrip",
+      "so_typescript_12694530_what_is_typescript_and_why_shoul",
+      "so_typescript_71706064_react_18_hydration_failed_becaus",
+      "so_typescript_55151041_window_is_not_defined_in_next_js",
+      "so_javascript_22343224_what_s_the_difference_between_ti",
+      "so_javascript_37576685_using_async_await_with_a_foreach"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "javascript",
+      "typescript"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (2813 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/37233735/interfaces-vs-types-in-typescript",
+      "StackOverflow Accepted Answer (1941 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/12694530/what-is-typescript-and-why-should-i-use-it-instead-of-javascript",
+      "StackOverflow Accepted Answer (341 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/71706064/react-18-hydration-failed-because-the-initial-ui-does-not-match-what-was-render",
+      "StackOverflow Accepted Answer (331 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/55151041/window-is-not-defined-in-next-js-react-app",
+      "StackOverflow Accepted Answer (5616 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/22343224/whats-the-difference-between-tilde-and-caret-in-package-json",
+      "StackOverflow Accepted Answer (3354 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/37576685/using-async-await-with-a-foreach-loop"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0654,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 278,
+    "total_languages": 23,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 5,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 2,
+      "javascript": 28,
+      "kotlin": 23,
+      "php": 17,
+      "powershell": 1,
+      "python": 25,
+      "ruby": 9,
+      "rust": 13,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 32,
+      "zig": 1
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
