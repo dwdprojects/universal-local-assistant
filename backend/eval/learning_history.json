@@ -2651,5 +2651,75 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-18T11:52:51.552619+00:00",
+    "promoted_count": 4,
+    "promoted_ids": [
+      "oss_gh_python_he_yufeng_corecoder",
+      "official_rel_typescript_next_js_v16_5_3",
+      "official_rel_typescript_typescript_v7_1_2",
+      "official_rel_java_spring_boot_v4_2_1"
+    ],
+    "replaced_ids": [
+      "official_rel_typescript_next_js_v16_5_3",
+      "official_rel_typescript_typescript_v7_1_2",
+      "official_rel_java_spring_boot_v4_2_1"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sources": [
+      "GitHub OSS: he-yufeng/CoreCoder (MIT) - https://github.com/he-yufeng/CoreCoder",
+      "Official Release: Next.js Official v16.5.3 (https://github.com/vercel/next.js/releases/tag/v16.5.3)",
+      "Official Release: TypeScript Official v7.1.2 (https://github.com/microsoft/TypeScript/releases/tag/v7.1.2)",
+      "Official Release: Spring Boot Official v4.2.1 (https://github.com/spring-projects/spring-boot/releases/tag/v4.2.1)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0654,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 272,
+    "total_languages": 23,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 5,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 2,
+      "javascript": 26,
+      "kotlin": 23,
+      "php": 17,
+      "powershell": 1,
+      "python": 25,
+      "ruby": 9,
+      "rust": 13,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 28,
+      "zig": 1
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
