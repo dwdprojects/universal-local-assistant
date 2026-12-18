@@ -2579,5 +2579,77 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-18T03:35:35.058012+00:00",
+    "promoted_count": 5,
+    "promoted_ids": [
+      "so_kotlin_65105118_no_transformation_found_class_io",
+      "so_kotlin_59321848_using_kapt_with_multiplatform_su",
+      "official_rel_dart_bloc_intellij_bloc_v4_1_14",
+      "official_rel_python_fastapi_0_168_3",
+      "official_pypi_fastapi_0_168_3"
+    ],
+    "replaced_ids": [
+      "official_rel_dart_bloc_intellij_bloc_v4_1_14",
+      "official_rel_python_fastapi_0_168_3",
+      "official_pypi_fastapi_0_168_3"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "dart",
+      "kotlin",
+      "python"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (20 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/65105118/no-transformation-found-class-io-ktor-utils-io-bytechannelnative-error-using",
+      "StackOverflow Accepted Answer (19 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/59321848/using-kapt-with-multiplatform-subproject",
+      "Official Release: Flutter BLoC / Cubit Official intellij_bloc-v4.1.14 (https://github.com/felangel/bloc/releases/tag/intellij_bloc-v4.1.14)",
+      "Official Release: FastAPI Official 0.168.3 (https://github.com/fastapi/fastapi/releases/tag/0.168.3)",
+      "Official PyPI: fastapi 0.168.3 (https://pypi.org/project/fastapi/)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0654,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 271,
+    "total_languages": 23,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 5,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 2,
+      "javascript": 26,
+      "kotlin": 23,
+      "php": 17,
+      "powershell": 1,
+      "python": 24,
+      "ruby": 9,
+      "rust": 13,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 28,
+      "zig": 1
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
