@@ -2911,5 +2911,68 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-20T11:29:23.167705+00:00",
+    "promoted_count": 3,
+    "promoted_ids": [
+      "so_kotlin_72084865_content_padding_parameter_it_is_",
+      "so_kotlin_65665563_android_jetpack_compose_icons_do",
+      "oss_gh_ruby_ruby_grape_grape"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "kotlin",
+      "ruby"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (134 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/72084865/content-padding-parameter-it-is-not-used",
+      "StackOverflow Accepted Answer (131 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/65665563/android-jetpack-compose-icons-doesnt-contain-some-of-the-material-icons",
+      "GitHub OSS: ruby-grape/grape (MIT) - https://github.com/ruby-grape/grape"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0654,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 285,
+    "total_languages": 23,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 5,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 2,
+      "javascript": 28,
+      "kotlin": 26,
+      "php": 17,
+      "powershell": 1,
+      "python": 27,
+      "ruby": 10,
+      "rust": 13,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 33,
+      "zig": 1
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
