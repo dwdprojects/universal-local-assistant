@@ -2974,5 +2974,79 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-20T20:59:37.995055+00:00",
+    "promoted_count": 6,
+    "promoted_ids": [
+      "oss_gh_ruby_heartcombo_simple_form",
+      "oss_gh_elixir_pow_auth_pow",
+      "oss_gh_elixir_woutdp_live_svelte",
+      "oss_gh_zig_mitchellh_libxev",
+      "oss_gh_kotlin_highcapable_yukihook",
+      "official_crates_tokio_1_55_0"
+    ],
+    "replaced_ids": [
+      "official_crates_tokio_1_55_0"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "elixir",
+      "kotlin",
+      "ruby",
+      "rust",
+      "zig"
+    ],
+    "sources": [
+      "GitHub OSS: heartcombo/simple_form (MIT) - https://github.com/heartcombo/simple_form",
+      "GitHub OSS: pow-auth/pow (MIT) - https://github.com/pow-auth/pow",
+      "GitHub OSS: woutdp/live_svelte (MIT) - https://github.com/woutdp/live_svelte",
+      "GitHub OSS: mitchellh/libxev (MIT) - https://github.com/mitchellh/libxev",
+      "GitHub OSS: HighCapable/YukiHook (Apache-2.0) - https://github.com/HighCapable/YukiHook",
+      "Official crates.io: tokio 1.55.0 (https://crates.io/crates/tokio)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0654,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 290,
+    "total_languages": 23,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 7,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 2,
+      "javascript": 28,
+      "kotlin": 27,
+      "php": 17,
+      "powershell": 1,
+      "python": 27,
+      "ruby": 11,
+      "rust": 13,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 33,
+      "zig": 2
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
