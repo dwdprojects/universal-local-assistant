@@ -620,6 +620,16 @@
         "powershell"
       ],
       "comment_prefix": "//"
+    },
+    "solidity": {
+      "display_name": "Solidity",
+      "file_ext": ".solidity",
+      "run_cmd": "",
+      "project_cmd": "",
+      "keywords": [
+        "solidity"
+      ],
+      "comment_prefix": "//"
     }
   },
   "topics": {

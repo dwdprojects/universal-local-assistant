@@ -3229,5 +3229,71 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-22T13:20:48.706388+00:00",
+    "promoted_count": 3,
+    "promoted_ids": [
+      "so_python_64379089_how_to_read_body_as_any_valid_js",
+      "so_python_62856818_how_can_i_run_the_fastapi_server",
+      "oss_gh_solidity_paulrberg_prb_math"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [
+      "solidity"
+    ],
+    "languages_covered": [
+      "python",
+      "solidity"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (112 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/64379089/how-to-read-body-as-any-valid-json",
+      "StackOverflow Accepted Answer (109 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/62856818/how-can-i-run-the-fastapi-server-using-pycharm",
+      "GitHub OSS: PaulRBerg/prb-math (MIT) - https://github.com/PaulRBerg/prb-math"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0654,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 295,
+    "total_languages": 24,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 7,
+      "general": 11,
+      "go": 8,
+      "html": 2,
+      "java": 2,
+      "javascript": 28,
+      "kotlin": 27,
+      "php": 17,
+      "powershell": 1,
+      "python": 31,
+      "ruby": 11,
+      "rust": 13,
+      "solidity": 1,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 33,
+      "zig": 2
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
