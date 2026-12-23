@@ -3363,5 +3363,71 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-23T04:24:59.379095+00:00",
+    "promoted_count": 3,
+    "promoted_ids": [
+      "so_go_20170275_how_to_find_the_type_of_an_objec",
+      "so_go_8757389_reading_a_file_line_by_line_in_g",
+      "official_rel_python_fastapi_0_168_4"
+    ],
+    "replaced_ids": [
+      "official_rel_python_fastapi_0_168_4"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "go",
+      "python"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (600 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/20170275/how-to-find-the-type-of-an-object-in-go",
+      "StackOverflow Accepted Answer (593 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/8757389/reading-a-file-line-by-line-in-go",
+      "Official Release: FastAPI Official 0.168.4 (https://github.com/fastapi/fastapi/releases/tag/0.168.4)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0654,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 298,
+    "total_languages": 24,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 3,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 7,
+      "general": 11,
+      "go": 10,
+      "html": 2,
+      "java": 3,
+      "javascript": 28,
+      "kotlin": 27,
+      "php": 17,
+      "powershell": 1,
+      "python": 31,
+      "ruby": 11,
+      "rust": 13,
+      "solidity": 1,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 33,
+      "zig": 2
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
