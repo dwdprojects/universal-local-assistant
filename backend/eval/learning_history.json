@@ -3674,5 +3674,74 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-24T22:25:32.603721+00:00",
+    "promoted_count": 4,
+    "promoted_ids": [
+      "so_python_8609192_what_is_the_difference_between_n",
+      "so_python_886221_has_django_served_an_excess_of_1",
+      "oss_gh_cpp_notrequiem_vmaware",
+      "official_rel_rust_rust_1_101_0"
+    ],
+    "replaced_ids": [
+      "official_rel_rust_rust_1_101_0"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "cpp",
+      "python",
+      "rust"
+    ],
+    "sources": [
+      "StackOverflow Accepted Answer (1431 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/8609192/what-is-the-difference-between-null-true-and-blank-true-in-django",
+      "StackOverflow Accepted Answer (1220 votes, CC-BY-SA 4.0) - https://stackoverflow.com/questions/886221/has-django-served-an-excess-of-100k-daily-visits",
+      "GitHub OSS: NotRequiem/VMAware (MIT) - https://github.com/NotRequiem/VMAware",
+      "Official Release: Rust Official 1.101.0 (https://github.com/rust-lang/rust/releases/tag/1.101.0)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0654,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 303,
+    "total_languages": 24,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 5,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 7,
+      "general": 11,
+      "go": 10,
+      "html": 2,
+      "java": 3,
+      "javascript": 28,
+      "kotlin": 27,
+      "php": 17,
+      "powershell": 1,
+      "python": 34,
+      "ruby": 11,
+      "rust": 13,
+      "solidity": 1,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 33,
+      "zig": 2
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
