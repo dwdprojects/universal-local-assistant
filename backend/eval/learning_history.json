@@ -3802,5 +3802,69 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-25T22:23:09.199794+00:00",
+    "promoted_count": 2,
+    "promoted_ids": [
+      "official_rel_python_fastapi_0_168_5",
+      "official_pypi_fastapi_0_168_5"
+    ],
+    "replaced_ids": [
+      "official_rel_python_fastapi_0_168_5",
+      "official_pypi_fastapi_0_168_5"
+    ],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "python"
+    ],
+    "sources": [
+      "Official Release: FastAPI Official 0.168.5 (https://github.com/fastapi/fastapi/releases/tag/0.168.5)",
+      "Official PyPI: fastapi 0.168.5 (https://pypi.org/project/fastapi/)"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0654,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 304,
+    "total_languages": 24,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 5,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 7,
+      "general": 11,
+      "go": 10,
+      "html": 2,
+      "java": 3,
+      "javascript": 28,
+      "kotlin": 27,
+      "php": 17,
+      "powershell": 1,
+      "python": 35,
+      "ruby": 11,
+      "rust": 13,
+      "solidity": 1,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 33,
+      "zig": 2
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
