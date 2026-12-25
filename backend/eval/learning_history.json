@@ -3743,5 +3743,64 @@
     "teacher_provider": "",
     "teacher_enriched_count": 0,
     "teacher_synthesized_count": 0
+  },
+  {
+    "run_at": "2026-12-25T12:56:13.135851+00:00",
+    "promoted_count": 1,
+    "promoted_ids": [
+      "oss_gh_python_jerbouma_financedatabase"
+    ],
+    "replaced_ids": [],
+    "newly_registered_languages": [],
+    "languages_covered": [
+      "python"
+    ],
+    "sources": [
+      "GitHub OSS: JerBouma/FinanceDatabase (MIT) - https://github.com/JerBouma/FinanceDatabase"
+    ],
+    "metrics_after": {
+      "precision_at_1": 1.0,
+      "recall_at_k": 1.0,
+      "coverage": 1.0,
+      "abstention_rate": 0.2,
+      "abstain_accuracy": 1.0,
+      "code_pass_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "calibration_error": 0.0654,
+      "code_tested": 64,
+      "code_passed": 64
+    },
+    "total_kb_entries": 304,
+    "total_languages": 24,
+    "shards_by_language": {
+      "bash": 5,
+      "c": 1,
+      "cpp": 5,
+      "csharp": 2,
+      "css": 3,
+      "dart": 23,
+      "docker": 9,
+      "elixir": 7,
+      "general": 11,
+      "go": 10,
+      "html": 2,
+      "java": 3,
+      "javascript": 28,
+      "kotlin": 27,
+      "php": 17,
+      "powershell": 1,
+      "python": 35,
+      "ruby": 11,
+      "rust": 13,
+      "solidity": 1,
+      "sql": 13,
+      "svelte": 1,
+      "swift": 4,
+      "typescript": 33,
+      "zig": 2
+    },
+    "teacher_provider": "",
+    "teacher_enriched_count": 0,
+    "teacher_synthesized_count": 0
   }
 ]
