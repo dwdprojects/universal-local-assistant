@@ -630,6 +630,16 @@
         "solidity"
       ],
       "comment_prefix": "//"
+    },
+    "crystal": {
+      "display_name": "Crystal",
+      "file_ext": ".crystal",
+      "run_cmd": "",
+      "project_cmd": "",
+      "keywords": [
+        "crystal"
+      ],
+      "comment_prefix": "//"
     }
   },
   "topics": {
